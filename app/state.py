@@ -47,7 +47,6 @@ async def purge(file_id: str, path: str):
         "DELETE FROM files WHERE file_id=$1 AND path=$2 AND expires_at <= NOW()",
         file_id, path,
     )
-    # Old deployments cached metadata indefinitely. New reads always check SQL.
     try:
         await redis_client.delete(f"file:{file_id}")
     except RedisError:

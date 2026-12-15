@@ -20,8 +20,6 @@ import logging
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from pyrogram.enums import ParseMode
-from pyrogram import filters
-from bot.bot import tg_client
 from app.state import UPLOAD_DIR, remove_object, s3
 from bot.utils.access import is_allowed
 from bot.utils.mode import get_mode, format_ttl
@@ -41,17 +39,6 @@ upload_semaphore = asyncio.Semaphore(MAX_CONCURRENT_TRANSFERS)
 def safe_filename(name: str) -> str:
     return re.sub(r'[<>:"/\\|?*\x00-\x1F]', "_", name).strip()
 
-@tg_client.on_message(
-    filters.private & (
-        filters.document
-        | filters.video
-        | filters.audio
-        | filters.photo
-        | filters.animation
-        | filters.voice
-        | filters.video_note
-    )
-)
 async def upload_handler(_, message):
     if not message.from_user:
         return
@@ -100,7 +87,6 @@ async def process_upload(message, status):
     if not name.strip(".") or message.photo:
         name = file_id + (".jpg" if message.photo else ".bin")
 
-    # Pyrofork also creates a .temp sibling. Isolate both on the target volume.
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=UPLOAD_DIR) as directory:
         temp = Path(directory) / "payload"

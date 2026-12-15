@@ -10,12 +10,12 @@
 # distributed under the License is distributed on an "AS IS" BASIS,
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 
-from pyrogram import filters
-from bot.bot import tg_client
+import logging
+
 from bot.utils.access import is_allowed
 
-@tg_client.on_message(filters.private & filters.command("start"))
 async def start_handler(_, message):
+    logging.getLogger("uvicorn.error").info("Received Telegram /%s", message.command[0])
     if not message.from_user:
         return
 
@@ -25,5 +25,8 @@ async def start_handler(_, message):
 
     await message.reply(
         "👋 Send me a file and I’ll generate a download link.\n"
-        "📎 Send images as *File* to keep original quality."
+        "📎 Send images as files to keep original quality.\n\n"
+        "/mode — Show your link expiration setting\n"
+        "/mode ttl 2h — Expire future links after two hours\n"
+        "/mode reset — Keep future links indefinitely"
     )

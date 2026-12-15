@@ -1,2 +1,1 @@
-from .start import *
-from .upload import *
+"""Telegram message handlers registered by bot.bot.create_bot."""

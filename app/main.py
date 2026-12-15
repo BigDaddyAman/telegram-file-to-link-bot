@@ -11,6 +11,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 
 import os
+import logging
 import asyncio
 from fastapi import FastAPI, Request
 from fastapi.exceptions import HTTPException
@@ -27,9 +28,8 @@ from admin.routes import router as admin_router
 
 from app.state import cleanup_expired_files
 from api.routes import router as file_router
-from bot.bot import tg_client
+from bot.bot import create_bot
 from db.database import Database
-import bot.handlers
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -55,8 +55,15 @@ async def lifespan(app):
         await Database.connect()
         if ADMIN_ENABLED:
             await bootstrap_admin()
+        tg_client = await create_bot()
         await tg_client.start()
         stack.push_async_callback(tg_client.stop)
+        workers = tg_client.dispatcher.handler_worker_tasks
+        if not any(not task.done() for task in workers):
+            raise RuntimeError("No active Telegram update workers")
+        logging.getLogger("uvicorn.error").info(
+            "Telegram @%s ready with /start, /help, /mode and uploads", tg_client.me.username
+        )
         cleanup = asyncio.create_task(cleanup_expired_files())
         try:
             yield

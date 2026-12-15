@@ -11,8 +11,6 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 
 import re
-from pyrogram import filters
-from bot.bot import tg_client
 from cache.redis import redis_client
 from db.database import Database
 from admin.settings_store import set_setting
@@ -22,7 +20,6 @@ async def get_mode(user_id: int) -> dict:
     key = f"mode:{user_id}"
     ttl = await Database.pool.fetchval("SELECT value FROM settings WHERE key=$1", key)
     if ttl is None:
-        # Migrate an existing preference without overwriting a concurrent /mode.
         ttl = await redis_client.hget(key, "ttl")
         if ttl is None:
             return {"ttl": 0}
@@ -71,7 +68,6 @@ def format_ttl(seconds: int) -> str:
     return " ".join(parts)
 
 
-@tg_client.on_message(filters.private & filters.command("mode"))
 async def mode_handler(_, message):
     if not message.from_user:
         return
