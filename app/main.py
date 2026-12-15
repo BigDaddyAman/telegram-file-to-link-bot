@@ -14,13 +14,14 @@ import os
 import asyncio
 from fastapi import FastAPI, Request
 from fastapi.exceptions import HTTPException
-from fastapi.responses import HTMLResponse
+from contextlib import asynccontextmanager, AsyncExitStack, suppress
+from cache.redis import redis_client
 from fastapi.templating import Jinja2Templates
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.responses import Response
 
-from config import ADMIN_ENABLED
+from config import ADMIN_ENABLED, BASE_URL
 from admin.bootstrap import bootstrap_admin
 from admin.routes import router as admin_router
 
@@ -45,18 +46,42 @@ class CachedStaticFiles(StaticFiles):
             )
         return response
 
-app = FastAPI(title="Telegram File Link Bot")
+@asynccontextmanager
+async def lifespan(app):
+    async with AsyncExitStack() as stack:
+        stack.push_async_callback(redis_client.aclose)
+        await redis_client.ping()
+        stack.push_async_callback(Database.close)
+        await Database.connect()
+        if ADMIN_ENABLED:
+            await bootstrap_admin()
+        await tg_client.start()
+        stack.push_async_callback(tg_client.stop)
+        cleanup = asyncio.create_task(cleanup_expired_files())
+        try:
+            yield
+        finally:
+            cleanup.cancel()
+            with suppress(asyncio.CancelledError):
+                await cleanup
 
-app.add_middleware(
-    SessionMiddleware,
-    secret_key=os.getenv("SESSION_SECRET", "dev-secret"),
-    same_site="lax",
-    https_only=True,
-)
 
+app = FastAPI(title="Telegram File Link Bot", lifespan=lifespan)
 app.include_router(file_router)
 
+
+@app.get("/health")
+async def health():
+    return {"status": "ok"}
+
+
 if ADMIN_ENABLED:
+    app.add_middleware(
+        SessionMiddleware,
+        secret_key=os.environ["SESSION_SECRET"],
+        same_site="lax",
+        https_only=not BASE_URL.startswith(("http://localhost:", "http://127.0.0.1:")),
+    )
     app.include_router(admin_router)
 
 app.mount(
@@ -94,35 +119,7 @@ async def custom_http_exception_handler(
         )
 
     return templates.TemplateResponse(
-        "error.html",
+        request, "error.html",
         context,
-        status_code=exc.status_code,
+        status_code=exc.status_code, headers=exc.headers,
     )
-
-async def start_bot():
-    try:
-        await tg_client.start()
-        print("🤖 Pyrogram bot started")
-    except Exception as e:
-        print("⚠️ Bot start skipped:", e)
-
-
-async def stop_bot():
-    await tg_client.stop()
-    print("🛑 Pyrogram bot stopped")
-
-@app.on_event("startup")
-async def startup():
-    await Database.connect()
-
-    if ADMIN_ENABLED:
-        await bootstrap_admin()
-
-    asyncio.create_task(start_bot())
-    asyncio.create_task(cleanup_expired_files())
-
-
-@app.on_event("shutdown")
-async def shutdown():
-    await Database.close()
-    asyncio.create_task(stop_bot())

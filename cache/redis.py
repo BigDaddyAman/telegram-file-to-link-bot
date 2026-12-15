@@ -10,27 +10,19 @@
 # distributed under the License is distributed on an "AS IS" BASIS,
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 
-import redis
+from redis.asyncio import Redis
 from config import REDIS_URL
 
-if not REDIS_URL:
-    raise RuntimeError("❌ REDIS_URL is required but not set")
+redis_client = Redis.from_url(
+    REDIS_URL, decode_responses=True, socket_connect_timeout=5, socket_timeout=5
+)
 
-try:
-    redis_client = redis.from_url(
-        REDIS_URL,
-        decode_responses=True,
-        socket_connect_timeout=5,
-        socket_timeout=5,
-    )
-    redis_client.ping()
-    print("✅ Redis connected (required)")
-except Exception as e:
-    raise RuntimeError(f"❌ Redis connection failed: {e}")
 
-def delete_pattern(pattern: str):
-    """
-    Safely delete keys by pattern without blocking Redis.
-    """
-    for key in redis_client.scan_iter(match=pattern):
-        redis_client.delete(key)
+async def limited(key: str, limit: int, window: int) -> bool:
+    if limit <= 0:
+        return False
+    async with redis_client.pipeline(transaction=True) as pipe:
+        pipe.incr(key)
+        pipe.expire(key, window, nx=True)
+        count, _ = await pipe.execute()
+    return count > limit

@@ -11,27 +11,19 @@ Unless required by applicable law or agreed to in writing, software
 distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 -->
-
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <title>Admin Login</title>
-  <link rel="stylesheet" href="/static/css/admin.css">
-</head>
-
-<body class="centered auth-page">
-  <div class="card auth-card">
-    <h2>🔐 Admin Login</h2>
-
-    {% if error %}
-      <div class="alert alert-error">{{ error }}</div>
-    {% endif %}
-
-    <form method="post">
-      <input type="email" name="email" placeholder="Email" required>
-      <input type="password" name="password" placeholder="Password" required>
-      <button type="submit" class="action-btn">Login</button>
+{% extends "base.html" %}
+{% set page = "login" %}
+{% block title %}Admin sign in{% endblock %}
+{% block content %}
+  <section class="panel">
+    <h1>Admin sign in</h1>
+    {% if error %}<p class="danger" role="alert">{{ error }}</p>{% endif %}
+    <form method="post" action="/admin/login">
+      <label for="email">Email address</label>
+      <input id="email" type="email" name="email" autocomplete="username" required>
+      <label for="password">Password</label>
+      <input id="password" type="password" name="password" autocomplete="current-password" required>
+      <button class="primary">Sign in</button>
     </form>
-  </div>
-</body>
-</html>
+  </section>
+{% endblock %}

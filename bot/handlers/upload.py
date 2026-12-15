@@ -16,10 +16,13 @@ import os
 import re
 from datetime import datetime, timedelta, timezone
 
-import boto3
+import logging
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from pyrogram.enums import ParseMode
 from pyrogram import filters
 from bot.bot import tg_client
-from cache.redis import redis_client
+from app.state import UPLOAD_DIR, remove_object, s3
 from bot.utils.access import is_allowed
 from bot.utils.mode import get_mode, format_ttl
 from config import (
@@ -27,24 +30,13 @@ from config import (
     MAX_FILE_MB,
     MAX_CONCURRENT_TRANSFERS,
     STORAGE_BACKEND,
-    AWS_ENDPOINT_URL,
     AWS_S3_BUCKET_NAME,
-    AWS_DEFAULT_REGION,
 )
 from db.database import Database
 
-UPLOAD_DIR = os.path.abspath("uploads")
-os.makedirs(UPLOAD_DIR, exist_ok=True)
-
+log = logging.getLogger(__name__)
 upload_semaphore = asyncio.Semaphore(MAX_CONCURRENT_TRANSFERS)
 
-s3 = None
-if STORAGE_BACKEND == "s3":
-    s3 = boto3.client(
-        "s3",
-        endpoint_url=AWS_ENDPOINT_URL,
-        region_name=AWS_DEFAULT_REGION,
-    )
 
 def safe_filename(name: str) -> str:
     return re.sub(r'[<>:"/\\|?*\x00-\x1F]', "_", name).strip()
@@ -71,7 +63,11 @@ async def upload_handler(_, message):
     status = await message.reply("📥 Queued for processing…")
 
     async with upload_semaphore:
-        await process_upload(message, status)
+        try:
+            await process_upload(message, status)
+        except Exception:
+            log.exception("Upload failed")
+            await status.edit("Upload failed. Please try again.")
 
 async def process_upload(message, status):
     media = (
@@ -97,82 +93,54 @@ async def process_upload(message, status):
             )
             return
 
-    await status.edit("⬇️ Downloading…")
-    temp_path = await message.download()
+    ttl = (await get_mode(message.from_user.id))["ttl"]
+    await status.edit("Downloading...")
+    file_id = uuid.uuid4().hex
+    name = safe_filename(getattr(media, "file_name", None) or "")
+    if not name.strip(".") or message.photo:
+        name = file_id + (".jpg" if message.photo else ".bin")
 
-    if not temp_path:
-        await status.edit("❌ Download failed")
-        return
+    # Pyrofork also creates a .temp sibling. Isolate both on the target volume.
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=UPLOAD_DIR) as directory:
+        temp = Path(directory) / "payload"
+        if not await message.download(file_name=str(temp)):
+            await status.edit("Download failed. Please try again.")
+            return
+        actual = temp.stat().st_size
+        if MAX_FILE_MB is not None and actual > MAX_FILE_MB * 1024 * 1024:
+            await status.edit(f"File too large. Max allowed: {MAX_FILE_MB} MB")
+            return
+        if not actual or (file_size and actual != file_size):
+            await status.edit("Incomplete download. Please try again.")
+            return
 
-    if message.photo:
-        original_name = f"{uuid.uuid4().hex}.jpg"
-    elif hasattr(media, "file_name") and media.file_name:
-        original_name = safe_filename(media.file_name)
-    else:
-        original_name = f"{uuid.uuid4().hex}.bin"
+        key = uuid.uuid4().hex
+        if STORAGE_BACKEND == "local":
+            stored_path = str(UPLOAD_DIR / key)
+            os.replace(temp, stored_path)
+        else:
+            stored_path = key
+            await asyncio.to_thread(s3.upload_file, str(temp), AWS_S3_BUCKET_NAME, key)
 
-    file_size = file_size or os.path.getsize(temp_path)
+        expires_at = datetime.now(timezone.utc) + timedelta(seconds=ttl) if ttl else None
+        try:
+            await Database.pool.execute(
+                """INSERT INTO files (file_id, path, name, file_size, expires_at)
+                   VALUES ($1, $2, $3, $4, $5)""",
+                file_id, stored_path, name, actual, expires_at,
+            )
+        except BaseException:
+            await asyncio.to_thread(remove_object, stored_path)
+            raise
 
-    file_id = uuid.uuid4().hex[:12]
-    ext = os.path.splitext(original_name)[1]
-
-    if STORAGE_BACKEND == "local":
-        internal_path = os.path.join(UPLOAD_DIR, f"{file_id}{ext}")
-        os.replace(temp_path, internal_path)
-        stored_path = internal_path
-    else:
-        key = f"{file_id}{ext}"
-        s3.upload_file(temp_path, AWS_S3_BUCKET_NAME, key)
-        os.remove(temp_path)
-        stored_path = key
-
-    user_mode = get_mode(message.from_user.id)
-
-    if user_mode["ttl"] > 0:
-        ttl = user_mode["ttl"]
-        ttl_source = "👤 Using your TTL"
-    else:
-        ttl = 0
-        ttl_source = "♾ No expiration"
-
-    expires_at = (
-        datetime.now(timezone.utc) + timedelta(seconds=ttl)
-        if ttl > 0 else None
-    )
-
-    await Database.pool.execute(
-        """
-        INSERT INTO files (
-            file_id, path, name, downloads, file_size, expires_at
+    link = f"{BASE_URL}/file/{file_id}"
+    try:
+        await status.edit(
+            f"File uploaded\nName: {name}\nSize: {actual / (1024**2):.2f} MB\n"
+            f"Expires: {format_ttl(ttl)}\n\n{link}",
+            parse_mode=ParseMode.DISABLED, disable_web_page_preview=True,
         )
-        VALUES ($1, $2, $3, 0, $4, $5)
-        """,
-        file_id,
-        stored_path,
-        original_name,
-        file_size,
-        expires_at,
-    )
-
-    redis_client.delete(f"file:{file_id}")
-    redis_client.hset(
-        f"file:{file_id}",
-        mapping={
-            "path": stored_path,
-            "name": original_name,
-            "downloads": 0,
-            "file_size": file_size,
-            "expires_at": int(expires_at.timestamp()) if expires_at else 0,
-        }
-    )
-
-    size_mb = file_size / (1024 * 1024)
-
-    await status.edit(
-        "✅ **File uploaded**\n\n"
-        f"{ttl_source}\n"
-        f"📄 **Name:** `{original_name}`\n"
-        f"📦 **Size:** `{size_mb:.2f} MB`\n"
-        f"⏳ **Expires:** {format_ttl(ttl)}\n\n"
-        f"🔗 `{BASE_URL}/file/{file_id}`"
-    )
+    except Exception:
+        log.exception("Could not update upload status")
+        await message.reply(link, disable_web_page_preview=True)

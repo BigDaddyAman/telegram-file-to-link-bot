@@ -28,6 +28,8 @@ CREATE TABLE IF NOT EXISTS files (
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+ALTER TABLE files ADD COLUMN IF NOT EXISTS delete_pending BOOLEAN NOT NULL DEFAULT FALSE;
+
 CREATE INDEX IF NOT EXISTS idx_files_expires
 ON files (expires_at);
 """
@@ -67,7 +69,7 @@ class Database:
             server_settings={"timezone": "UTC"},
         )
         await cls._init_schema()
-        print("✅ PostgreSQL connected & schema ensured")
+        print("PostgreSQL connected & schema ensured")
 
     @classmethod
     async def _init_schema(cls):
@@ -81,4 +83,4 @@ class Database:
     async def close(cls):
         if cls.pool:
             await cls.pool.close()
-            print("🛑 PostgreSQL connection closed")
+            print("PostgreSQL connection closed")

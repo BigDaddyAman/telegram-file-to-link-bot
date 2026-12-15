@@ -86,7 +86,7 @@ Examples:
 - `/mode ttl 1d` → 1 day
 - `/mode ttl 0` or `/mode reset` → Never expire
 
-TTL is stored internally in **seconds**.
+PostgreSQL stores TTL preferences in seconds. Existing Redis preferences migrate when the user next checks their mode or uploads a file.
 
 ---
 
@@ -127,7 +127,8 @@ https://your-domain.com/admin
 - Background task removes expired files
 - Cleans database records and Redis cache
 - Deletes expired objects from S3-compatible storage automatically
-- Safe against partial failures
+- Failed deletions are retried. Pausing automatic cleanup leaves expired links inaccessible through the bot.
+- S3 redirects count when issued. Previously signed URLs can still work until their signature expires or the object is deleted.
 
 ---
 
@@ -135,6 +136,8 @@ https://your-domain.com/admin
 - Global per-IP rate limiting
 - Redis-backed
 - Proper `Retry-After` headers
+
+Behind a reverse proxy, set Uvicorn’s `FORWARDED_ALLOW_IPS` to your trusted proxy addresses so clients do not share a single rate limit.
 
 ---
 
@@ -269,9 +272,11 @@ ALLOWED_USER_IDS=123456789
 ```
 ADMIN_ENABLED=true
 ADMIN_EMAIL=admin@example.com
-ADMIN_PASSWORD=change-me-now
-SESSION_SECRET=change-me
+ADMIN_PASSWORD=
+SESSION_SECRET=
 ```
+
+Set a unique initial password and generate a session secret with `python -c "import secrets; print(secrets.token_urlsafe(32))"`. Admin sessions require HTTPS except on local development URLs.
 
 ---
 
@@ -279,6 +284,7 @@ SESSION_SECRET=change-me
 
 ```
 pip install -r requirements.txt
+python -m unittest discover -s tests
 uvicorn app.main:app --reload --log-level warning
 ```
 

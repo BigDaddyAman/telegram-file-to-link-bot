@@ -18,21 +18,41 @@
 
   if (!btn) return;
 
-  const saved = localStorage.getItem(key);
-
-  if (saved === "dark") {
-    document.body.classList.add("dark");
-  } else if (!saved) {
-    if (window.matchMedia("(prefers-color-scheme: dark)").matches) {
-      document.body.classList.add("dark");
-    }
+  let theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  try {
+    theme = localStorage.getItem(key) || theme;
+  } catch {
+    // Storage can be blocked in private browsing.
   }
 
+  function showTheme() {
+    document.documentElement.dataset.theme = theme;
+    btn.textContent = theme === "dark" ? "Light mode" : "Dark mode";
+    btn.hidden = false;
+  }
+  showTheme();
   btn.onclick = () => {
-    document.body.classList.toggle("dark");
-    localStorage.setItem(
-      key,
-      document.body.classList.contains("dark") ? "dark" : "light"
-    );
+    theme = theme === "dark" ? "light" : "dark";
+    showTheme();
+    try {
+      localStorage.setItem(key, theme);
+    } catch {
+      // The selection still applies to this page.
+    }
   };
+
+  const status = document.querySelector("footer");
+  document.addEventListener("submit", (event) => {
+    const form = event.target;
+    if (form.dataset.confirm && !window.confirm(form.dataset.confirm)) {
+      event.preventDefault();
+      return;
+    }
+    status.textContent = form.method === "get" ? "Searching…" : "Submitting…";
+    form.querySelector("button").disabled = true;
+  });
+  window.addEventListener("pageshow", () => {
+    status.textContent = "";
+    document.querySelectorAll("form button:disabled").forEach(button => button.disabled = false);
+  });
 })();

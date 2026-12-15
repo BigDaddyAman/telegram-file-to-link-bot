@@ -13,7 +13,7 @@
 import os
 from dotenv import load_dotenv
 
-load_dotenv()
+load_dotenv(encoding="utf-8-sig")
 
 
 def str2bool(v):
@@ -45,7 +45,7 @@ API_ID = int(require("API_ID"))
 API_HASH = require("API_HASH")
 BOT_TOKEN = require("BOT_TOKEN")
 
-BASE_URL = normalize_base_url(os.getenv("BASE_URL"))
+BASE_URL = normalize_base_url(os.getenv("BASE_URL")).rstrip("/")
 DATABASE_URL = require("DATABASE_URL")
 REDIS_URL = require("REDIS_URL")
 
@@ -69,3 +69,16 @@ STORAGE_BACKEND = os.getenv("STORAGE_BACKEND", "local")
 AWS_ENDPOINT_URL = os.getenv("AWS_ENDPOINT_URL")
 AWS_S3_BUCKET_NAME = os.getenv("AWS_S3_BUCKET_NAME")
 AWS_DEFAULT_REGION = os.getenv("AWS_DEFAULT_REGION", "auto")
+
+if STORAGE_BACKEND not in {"local", "s3"}:
+    raise RuntimeError("STORAGE_BACKEND must be local or s3")
+if STORAGE_BACKEND == "s3":
+    require("AWS_S3_BUCKET_NAME")
+if MAX_CONCURRENT_TRANSFERS < 1 or GLOBAL_RATE_LIMIT_WINDOW < 1:
+    raise RuntimeError("Transfer count and rate limit window must be positive")
+if MAX_FILE_MB is not None and MAX_FILE_MB <= 0:
+    raise RuntimeError("MAX_FILE_MB must be positive or unset")
+if ADMIN_ENABLED:
+    secret = require("SESSION_SECRET")
+    if len(secret) < 32 or secret == "change-this-to-a-long-random-string":
+        raise RuntimeError("Set SESSION_SECRET to a random value of at least 32 characters")

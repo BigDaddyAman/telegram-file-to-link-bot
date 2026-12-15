@@ -15,14 +15,8 @@ from passlib.hash import argon2
 from db.database import Database
 
 async def bootstrap_admin():
-    if os.getenv("ADMIN_ENABLED", "false").lower() != "true":
-        return
-
     email = os.getenv("ADMIN_EMAIL")
     password = os.getenv("ADMIN_PASSWORD")
-
-    if not email or not password:
-        return
 
     count = await Database.pool.fetchval(
         "SELECT COUNT(*) FROM admins"
@@ -30,6 +24,9 @@ async def bootstrap_admin():
 
     if count > 0:
         return
+
+    if not email or not password or password == "change-me-now":
+        raise RuntimeError("Configure ADMIN_EMAIL and a unique ADMIN_PASSWORD")
 
     await Database.pool.execute(
         """
@@ -40,4 +37,4 @@ async def bootstrap_admin():
         argon2.hash(password),
     )
 
-    print("✅ Admin bootstrapped (Argon2)")
+    print("Admin bootstrapped (Argon2)")

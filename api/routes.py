@@ -10,110 +10,77 @@
 # distributed under the License is distributed on an "AS IS" BASIS,
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 
-import os
-import boto3
+import asyncio
+import logging
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import quote
+
+from botocore.exceptions import ClientError
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
-from cache.redis import redis_client
+from fastapi.responses import FileResponse, RedirectResponse
+from starlette.background import BackgroundTask
+
+from app.state import s3
+from cache.redis import redis_client, limited
+from config import GLOBAL_RATE_LIMIT_REQUESTS, GLOBAL_RATE_LIMIT_WINDOW, STORAGE_BACKEND, AWS_S3_BUCKET_NAME
 from db.database import Database
-from config import (
-    GLOBAL_RATE_LIMIT_REQUESTS,
-    GLOBAL_RATE_LIMIT_WINDOW,
-    STORAGE_BACKEND,
-    AWS_ENDPOINT_URL,
-    AWS_S3_BUCKET_NAME,
-    AWS_DEFAULT_REGION,
-)
 
 router = APIRouter()
 
-s3 = None
-if STORAGE_BACKEND == "s3":
-    s3 = boto3.client(
-        "s3",
-        endpoint_url=AWS_ENDPOINT_URL,
-        region_name=AWS_DEFAULT_REGION,
-    )
 
-def get_real_ip(request: Request) -> str:
-    return (
-        request.headers.get("cf-connecting-ip")
-        or request.headers.get("x-forwarded-for", "").split(",")[0]
-        or request.client.host
-    )
-
-
-def rate_limit_response(window: int):
-    return JSONResponse(
-        status_code=429,
-        content={"error": "rate_limited", "retry_after": window},
-        headers={"Retry-After": str(window)},
-    )
-
-
-def check_rate_limit(key: str, limit: int, window: int):
-    count = redis_client.incr(key)
-    if count == 1:
-        redis_client.expire(key, window)
-    if count > limit:
-        return rate_limit_response(window)
+async def count_download(ip: str, file_id: str):
+    try:
+        if await redis_client.set(f"downloaded:{ip}:{file_id}", 1, nx=True, ex=3600):
+            await Database.pool.execute(
+                "UPDATE files SET downloads = downloads + 1 WHERE file_id=$1", file_id
+            )
+    except Exception:
+        logging.exception("Download statistics unavailable")
 
 
 @router.get("/file/{file_id}")
 async def get_file(file_id: str, request: Request):
+    # Uvicorn handles forwarded headers from configured trusted peers.
+    ip = request.client.host if request.client else "unknown"
+    if await limited(f"rate:global:{ip}", GLOBAL_RATE_LIMIT_REQUESTS, GLOBAL_RATE_LIMIT_WINDOW):
+        raise HTTPException(429, "Rate limited", headers={"Retry-After": str(GLOBAL_RATE_LIMIT_WINDOW)})
 
-    ip = get_real_ip(request)
-
-    if GLOBAL_RATE_LIMIT_REQUESTS > 0:
-        if resp := check_rate_limit(
-            f"rate:global:{ip}",
-            GLOBAL_RATE_LIMIT_REQUESTS,
-            GLOBAL_RATE_LIMIT_WINDOW,
-        ):
-            return resp
-
-    key = f"file:{file_id}"
-    meta = redis_client.hgetall(key)
-
-    if not meta:
-        row = await Database.pool.fetchrow(
-            "SELECT path, name, downloads FROM files WHERE file_id=$1",
-            file_id,
-        )
-        if not row:
-            raise HTTPException(404, "File not found")
-
-        meta = dict(row)
-        redis_client.hset(key, mapping=meta)
-
-    download_key = f"downloaded:{ip}:{file_id}"
-    if not redis_client.exists(download_key):
-        redis_client.setex(download_key, 3600, 1)
-
-        await Database.pool.execute(
-            "UPDATE files SET downloads = downloads + 1 WHERE file_id=$1",
-            file_id,
-        )
-
-        redis_client.hincrby(key, "downloads", 1)
-
-    if STORAGE_BACKEND == "local":
-        if not os.path.exists(meta["path"]):
-            raise HTTPException(404, "File missing")
-
-        return FileResponse(
-            path=meta["path"],
-            filename=meta["name"],
-            media_type="application/octet-stream",
-        )
-
-    url = s3.generate_presigned_url(
-        "get_object",
-        Params={
-            "Bucket": AWS_S3_BUCKET_NAME,
-            "Key": meta["path"],
-        },
-        ExpiresIn=3600, 
+    row = await Database.pool.fetchrow(
+        """SELECT path, name, expires_at FROM files
+           WHERE file_id=$1 AND (expires_at IS NULL OR expires_at > NOW())""", file_id
     )
+    if not row:
+        raise HTTPException(404, "File not found")
 
-    return RedirectResponse(url, status_code=302)
+    headers = {"Cache-Control": "private, no-store"}
+    counter = BackgroundTask(count_download, ip, file_id)
+    if STORAGE_BACKEND == "local":
+        if not await asyncio.to_thread(Path(row["path"]).is_file):
+            raise HTTPException(404, "File missing")
+        # Range errors should not count as downloads.
+        response = FileResponse(row["path"], filename=row["name"],
+                                media_type="application/octet-stream", headers=headers)
+        response.background = counter
+        return response
+
+    params = {"Bucket": AWS_S3_BUCKET_NAME, "Key": row["path"]}
+    try:
+        await asyncio.to_thread(s3.head_object, **params)
+    except ClientError as exc:
+        if exc.response["ResponseMetadata"]["HTTPStatusCode"] == 404:
+            raise HTTPException(404, "File missing") from exc
+        raise HTTPException(503, "Storage unavailable") from exc
+
+    lifetime = 3600
+    if row["expires_at"]:
+        remaining = (row["expires_at"] - datetime.now(timezone.utc)).total_seconds()
+        lifetime = min(lifetime, int(remaining))
+        if lifetime < 1:
+            raise HTTPException(404, "File expired")
+    params["ResponseContentDisposition"] = "attachment; filename*=UTF-8''" + quote(row["name"], safe="")
+    params["ResponseCacheControl"] = "private, no-store"
+    url = await asyncio.to_thread(
+        s3.generate_presigned_url, "get_object", Params=params, ExpiresIn=lifetime
+    )
+    return RedirectResponse(url, status_code=302, headers=headers, background=counter)

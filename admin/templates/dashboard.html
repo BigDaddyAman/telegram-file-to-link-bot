@@ -11,113 +11,100 @@ Unless required by applicable law or agreed to in writing, software
 distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 -->
+{% extends "base.html" %}
+{% set page = "dashboard" %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+  <div class="overview">
+    <h1>File library</h1>
+    <dl class="numbers">
+      <div><dt>Total files</dt><dd>{{ stats.total_files }}</dd></div>
+      <div><dt>Active files</dt><dd>{{ stats.active_files }}</dd></div>
+      <div><dt>Downloads</dt><dd>{{ stats.total_downloads }}</dd></div>
+    </dl>
+  </div>
 
-<!DOCTYPE html>
-<html>
-<head>
-  <title>Admin Dashboard</title>
-  <link rel="stylesheet" href="/static/css/admin.css?v=1">
-  <script src="/static/js/admin.js?v=1" defer></script>
-</head>
-
-<body>
-
-<header class="admin-header">
-  <h1>📊 Admin Dashboard</h1>
-
-  <nav class="header-actions">
-    <a href="/admin" class="nav-link">Dashboard</a>
-    <a href="/admin/settings" class="nav-link">Settings</a>
-
-    <button id="theme-toggle" type="button">🌙</button>
-
-    <form method="post" action="/admin/logout">
-      <button class="logout">Logout</button>
+  <section class="panel library" aria-label="File management">
+    <form class="search" role="search" action="/admin/" method="get">
+      <label for="q">Search files</label>
+      <input type="search" id="q" name="q" value="{{ query }}" placeholder="File name">
+      <button class="primary">Search</button>
+      {% if query %}<a href="/admin/">Clear</a>{% endif %}
     </form>
-  </nav>
-</header>
+    {% if files %}
+      <table aria-label="Files by download count">
+        <thead>
+          <tr><th>File name</th><th class="count">Downloads</th><th>Status</th><th class="actions">Actions</th></tr>
+        </thead>
+        <tbody>
+          {% for f in files %}
+            <tr>
+              <th scope="row">
+                <div class="filename">
+                  {% set ext = f.name.rsplit('.', 1)[-1] %}
+                  <span class="extension" aria-hidden="true">{{ ext|upper if '.' in f.name and 0 < ext|length <= 4 else 'FILE' }}</span>
+                  <bdi>{{ f.name }}</bdi>
+                </div>
+              </th>
+              <td class="count">{{ f.downloads }}<span> download{{ 's' if f.downloads != 1 }}</span></td>
+              <td>
+                {% if f.expired %}
+                  <span class="expired">Expired</span>
+                {% elif f.expires_at %}
+                  <span class="expiring">Expiring</span>
+                {% else %}
+                  <span class="active">Active</span>
+                {% endif %}
+              </td>
+              <td class="actions">
+                <div>
+                  {% if not f.expired %}
+                    <form method="post" action="/admin/file/{{ f.file_id }}/disable"
+                          data-confirm="Disable the link for {{ f.name }}? Automatic cleanup may delete the file.">
+                      <button aria-label="Disable link for {{ f.name }}">Disable</button>
+                    </form>
+                  {% endif %}
+                  <form method="post" action="/admin/file/{{ f.file_id }}/delete"
+                        data-confirm="Permanently delete {{ f.name }}?">
+                    <button class="danger" aria-label="Delete {{ f.name }}">Delete</button>
+                  </form>
+                </div>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% if files|length == 50 %}
+        <p class="limit">Showing the first 50 files by download count. Search by name to narrow the list.</p>
+      {% endif %}
+    {% else %}
+      <p class="empty">{{ 'No files match your search.' if query else 'No files yet. Upload a file through the Telegram bot to see it here.' }}</p>
+    {% endif %}
+  </section>
 
-<main>
-
-<section class="dashboard">
-  <div class="card"><h3>Total Files</h3><p>{{ stats.total_files }}</p></div>
-  <div class="card"><h3>Total Downloads</h3><p>{{ stats.total_downloads }}</p></div>
-  <div class="card"><h3>Active Files</h3><p>{{ stats.active_files }}</p></div>
-</section>
-
-<form method="get" class="search-bar">
-  <input name="q" value="{{ query }}" placeholder="Search files...">
-</form>
-
-<div class="table-card">
-  <div class="table-header">All Files</div>
-  <table>
-    <tr>
-      <th>Name</th>
-      <th class="right">Downloads</th>
-      <th class="right">Status</th>
-      <th class="right">Actions</th>
-    </tr>
-
-    {% for f in files %}
-    <tr>
-      <td>{{ f.name }}</td>
-      <td class="right">{{ f.downloads }}</td>
-      <td class="right">
-        {% if f.expires_at %}
-          <span class="badge orange">Expiring</span>
-        {% else %}
-          <span class="badge green">Active</span>
-        {% endif %}
-      </td>
-      <td class="right">
-        <form method="post" action="/admin/file/{{ f.file_id }}/disable" style="display:inline">
-          <button class="action-btn action-disable">Disable</button>
-        </form>
-        <form method="post" action="/admin/file/{{ f.file_id }}/delete" style="display:inline">
-          <button class="action-btn action-delete"
-            onclick="return confirm('Delete this file permanently?')">
-            Delete
-          </button>
-        </form>
-      </td>
-    </tr>
+  <div class="activity">
+    {% for heading, items, field, empty in [
+      ('Most downloaded', top_files, 'downloads', 'No downloads yet.'),
+      ('Recent uploads', recent_files, 'created_at', 'No uploads yet.'),
+      ('Expiring soon', expiring_files, 'expires_at', 'No upcoming expirations.')
+    ] %}
+      <section>
+        <h2>{{ heading }}</h2>
+        <ul>
+          {% for item in items if field != 'downloads' or item.downloads %}
+            <li>
+              <bdi>{{ item.name }}</bdi>
+              {% if field == 'downloads' %}
+                <strong>{{ item.downloads }}</strong>
+              {% elif item[field] %}
+                <time datetime="{{ item[field].isoformat() }}">{{ item[field].strftime('%d %b %Y') }}</time>
+              {% endif %}
+            </li>
+          {% else %}
+            <li>{{ empty }}</li>
+          {% endfor %}
+        </ul>
+      </section>
     {% endfor %}
-  </table>
-</div>
-
-<div class="dashboard" style="margin-top:30px">
-
-  <div class="card">
-    <h3>🔥 Top Downloads</h3>
-    <ul>
-      {% for f in top_files %}
-        <li>{{ f.name }} — {{ f.downloads }}</li>
-      {% endfor %}
-    </ul>
   </div>
-
-  <div class="card">
-    <h3>🕒 Recent Uploads</h3>
-    <ul>
-      {% for f in recent_files %}
-        <li>{{ f.name }}</li>
-      {% endfor %}
-    </ul>
-  </div>
-
-  <div class="card">
-    <h3>⏳ Expiring Soon</h3>
-    <ul>
-      {% for f in expiring_files %}
-        <li>{{ f.name }}</li>
-      {% endfor %}
-    </ul>
-  </div>
-
-</div>
-
-</main>
-
-</body>
-</html>
+{% endblock %}
