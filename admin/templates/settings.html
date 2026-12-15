@@ -11,44 +11,29 @@ Unless required by applicable law or agreed to in writing, software
 distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 -->
-
-<!DOCTYPE html>
-<html>
-<head>
-  <title>Admin Settings</title>
-  <link rel="stylesheet" href="/static/css/admin.css?v=1">
-  <script src="/static/js/admin.js?v=1" defer></script>
-</head>
-
-<body>
-
-<header class="admin-header">
-  <h1>📊 System Info</h1>
-
-  <nav class="header-actions">
-    <a href="/admin" class="nav-link">Dashboard</a>
-    <a href="/admin/settings" class="nav-link">Settings</a>
-    <button id="theme-toggle">🌙</button>
-    <form method="post" action="/admin/logout">
-      <button class="logout">Logout</button>
+{% extends "base.html" %}
+{% set page = "settings" %}
+{% block title %}Settings{% endblock %}
+{% block content %}
+  <h1>Settings</h1>
+  <section class="setting">
+    <h2>Storage</h2>
+    <dl class="numbers panel">
+      <div><dt>Space used</dt><dd>{{ (used_bytes / (1024**2)) | round(2) }} <small>MiB</small></dd></div>
+      <div><dt>Total files</dt><dd>{{ total_files }}</dd></div>
+      <div><dt>Largest file</dt><dd>{{ (largest_file / (1024**2)) | round(2) }} <small>MiB</small></dd></div>
+    </dl>
+  </section>
+  <section class="setting">
+    <h2>File cleanup</h2>
+    <form class="panel" method="post" action="/admin/settings/save">
+      <label>
+        <input type="checkbox" name="cleanup_enabled" value="true" aria-describedby="cleanup-note"
+               {% if cleanup_enabled %}checked{% endif %}>
+        Delete expired files automatically
+      </label>
+      <p id="cleanup-note">Expired links stop working even when automatic cleanup is off.</p>
+      <button class="primary">Save settings</button>
     </form>
-  </nav>
-</header>
-
-<main>
-
-<a href="/admin" class="nav-link" style="margin-bottom:16px;display:inline-block">
-  ← Back to Dashboard
-</a>
-
-<div class="card">
-  <h3>📦 Storage Usage</h3>
-  <p><strong>Used:</strong> {{ (used_bytes / (1024**2)) | round(2) }} MB</p>
-  <p><strong>Total files:</strong> {{ total_files }}</p>
-  <p><strong>Largest file:</strong> {{ (largest_file / (1024**2)) | round(2) }} MB</p>
-</div>
-
-</main>
-
-</body>
-</html>
+  </section>
+{% endblock %}

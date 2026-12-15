@@ -1,0 +1,75 @@
+# Security Policy
+
+## Supported Versions
+Only the `main` branch is actively maintained and receives security fixes.
+
+Optional components such as the **Admin Dashboard** and **Telegram Bot**
+are considered part of the same security scope when enabled.
+
+---
+
+## Reporting a Vulnerability
+
+⚠️ **Do NOT open a public GitHub issue for security vulnerabilities.**
+
+If you discover a security issue, please report it **privately** using
+GitHub Security Advisories:
+
+- Go to the repository
+- Click **Security → Advisories → New draft advisory**
+
+We aim to acknowledge reports within **48 hours**.
+
+---
+
+## Scope
+
+### In scope
+- File upload and download logic
+- Admin dashboard authentication and authorization
+- Session handling and cookies
+- Rate limiting and abuse prevention
+- Telegram bot commands and access control
+- Redis and PostgreSQL interactions
+- S3 or local file storage handling
+
+### Out of scope
+- Compromised hosting providers or servers
+- Leaked environment variables or credentials
+- Misconfigured reverse proxies (Cloudflare, Nginx, etc.)
+- Attacks requiring physical or root access to the server
+
+---
+
+## Known Security Limitations
+
+The following limitations are known and documented:
+
+- CSRF protection is **not currently implemented** for admin POST routes
+- A strong `SESSION_SECRET` **must be provided in production**
+- Admin authentication relies on server-side sessions
+- File deletion assumes database integrity and trusted file paths
+- Download links are protected by obscurity and rate limiting, not user auth
+- Telegram bot access is restricted by configuration (`ALLOWED_USER_IDS`)
+
+---
+
+## Deployment Security Notes
+
+Operators are strongly advised to:
+
+- Always run the service behind HTTPS
+- Set strong, unique secrets for all environment variables
+- Enable Redis for rate limiting and state management
+- Restrict admin access by IP or firewall rules if possible
+- Disable the admin dashboard entirely if not required
+- Keep bot tokens and API keys private at all times
+
+---
+
+## Responsible Disclosure
+
+Please allow reasonable time to investigate and patch reported issues
+before any public disclosure.
+
+We appreciate responsible security research ❤️

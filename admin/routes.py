@@ -10,14 +10,19 @@
 # distributed under the License is distributed on an "AS IS" BASIS,
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 
-import os
-from fastapi import APIRouter, Request, Depends, Form
+import asyncio
+import logging
+
+from fastapi import APIRouter, Request, Depends, Form, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from passlib.hash import argon2
 
+from app.client_ip import client_ip
+from app.state import purge
+from cache.redis import limited
 from db.database import Database
-from admin.settings_store import get_setting
+from admin.settings_store import get_setting, set_setting
 from admin.auth import admin_required
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -29,7 +34,7 @@ async def admin_root():
 
 @router.get("/login", response_class=HTMLResponse)
 async def login_page(request: Request):
-    return templates.TemplateResponse("login.html", {"request": request})
+    return templates.TemplateResponse(request, "login.html")
 
 @router.post("/login")
 async def login(
@@ -37,13 +42,17 @@ async def login(
     email: str = Form(...),
     password: str = Form(...),
 ):
+    ip = client_ip(request)
+    if await limited(f"rate:admin:{ip}", 10, 60):
+        raise HTTPException(429, "Too many login attempts", headers={"Retry-After": "60"})
     admin = await Database.pool.fetchrow(
         "SELECT id, password_hash FROM admins WHERE email=$1",
         email,
     )
 
-    if not admin or not argon2.verify(password, admin["password_hash"]):
+    if not admin or not await asyncio.to_thread(argon2.verify, password, admin["password_hash"]):
         return templates.TemplateResponse(
+            request,
             "login.html",
             {"request": request, "error": "Invalid credentials"},
             status_code=401,
@@ -71,6 +80,7 @@ async def settings_page(
     cleanup = await get_setting("cleanup_enabled", "true")
 
     return templates.TemplateResponse(
+        request,
         "settings.html",
         {
             "request": request,
@@ -83,12 +93,13 @@ async def settings_page(
 
 @router.post("/settings/save")
 async def save_settings(
-    request: Request,
+    cleanup_enabled: bool = Form(False),
     auth=Depends(admin_required),
 ):
     if isinstance(auth, RedirectResponse):
         return auth
 
+    await set_setting("cleanup_enabled", "true" if cleanup_enabled else "false")
     return RedirectResponse("/admin/settings", status_code=303)
 
 @router.post("/logout")
@@ -116,7 +127,7 @@ async def dashboard(
     """)
 
     files = await Database.pool.fetch("""
-        SELECT file_id, name, downloads, expires_at
+        SELECT file_id, name, downloads, expires_at, expires_at <= NOW() AS expired
         FROM files
         WHERE name ILIKE $1
         ORDER BY downloads DESC
@@ -147,6 +158,7 @@ async def dashboard(
     """)
 
     return templates.TemplateResponse(
+        request,
         "dashboard.html",
         {
             "request": request,
@@ -165,20 +177,15 @@ async def delete_file(file_id: str, auth=Depends(admin_required)):
         return auth
 
     row = await Database.pool.fetchrow(
-        "SELECT path FROM files WHERE file_id=$1",
+        "UPDATE files SET expires_at=NOW(), delete_pending=TRUE WHERE file_id=$1 RETURNING path",
         file_id,
     )
-
     if row:
         try:
-            os.remove(row["path"])
-        except Exception:
-            pass
-
-    await Database.pool.execute(
-        "DELETE FROM files WHERE file_id=$1",
-        file_id,
-    )
+            await purge(file_id, row["path"])
+        except Exception as exc:
+            logging.exception("Admin deletion pending")
+            raise HTTPException(503, "Link disabled. Storage deletion will be retried.") from exc
 
     return RedirectResponse("/admin/", status_code=303)
 

@@ -11,16 +11,24 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 
 import re
-from pyrogram import filters
-from bot.bot import tg_client
 from cache.redis import redis_client
+from db.database import Database
+from admin.settings_store import set_setting
 from bot.utils.access import is_allowed
 
-def get_mode(user_id: int) -> dict:
-    data = redis_client.hgetall(f"mode:{user_id}")
-    return {
-        "ttl": int(data.get("ttl", 0)), 
-    }
+async def get_mode(user_id: int) -> dict:
+    key = f"mode:{user_id}"
+    ttl = await Database.pool.fetchval("SELECT value FROM settings WHERE key=$1", key)
+    if ttl is None:
+        ttl = await redis_client.hget(key, "ttl")
+        if ttl is None:
+            return {"ttl": 0}
+        ttl = await Database.pool.fetchval(
+            """INSERT INTO settings (key, value) VALUES ($1, $2)
+               ON CONFLICT (key) DO UPDATE SET value=settings.value RETURNING value""",
+            key, ttl,
+        )
+    return {"ttl": int(ttl)}
 
 
 def parse_ttl(value: str) -> int:
@@ -52,16 +60,14 @@ def parse_ttl(value: str) -> int:
 def format_ttl(seconds: int) -> str:
     if seconds == 0:
         return "Never"
-    if seconds < 60:
-        return f"{seconds} seconds"
-    if seconds < 3600:
-        return f"{seconds // 60} minutes"
-    if seconds < 86400:
-        return f"{seconds // 3600} hours"
-    return f"{seconds // 86400} days"
+    parts = []
+    for unit, size in (("day", 86400), ("hour", 3600), ("minute", 60), ("second", 1)):
+        amount, seconds = divmod(seconds, size)
+        if amount:
+            parts.append(f"{amount} {unit}" + ("s" if amount != 1 else ""))
+    return " ".join(parts)
 
 
-@tg_client.on_message(filters.private & filters.command("mode"))
 async def mode_handler(_, message):
     if not message.from_user:
         return
@@ -74,7 +80,7 @@ async def mode_handler(_, message):
     args = message.text.split()
     key = f"mode:{user_id}"
     if len(args) == 1:
-        user = get_mode(user_id)
+        user = await get_mode(user_id)
         
         if user["ttl"] > 0:
             current = user["ttl"]
@@ -120,7 +126,7 @@ async def mode_handler(_, message):
             await message.reply("❌ Max TTL is 30 days")
             return
 
-        redis_client.hset(key, mapping={"ttl": ttl_seconds})
+        await set_setting(key, str(ttl_seconds))
 
         await message.reply(
             "⏳ TTL disabled"
@@ -130,7 +136,7 @@ async def mode_handler(_, message):
         return
     
     if cmd == "reset":
-        redis_client.delete(key)
+        await set_setting(key, "0")
         await message.reply("♻️ Mode reset (Never expire)")
         return
 

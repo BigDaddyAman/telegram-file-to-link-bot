@@ -11,9 +11,11 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 
 import os
+import logging
+import secrets
 from dotenv import load_dotenv
 
-load_dotenv()
+load_dotenv(encoding="utf-8-sig")
 
 
 def str2bool(v):
@@ -24,8 +26,8 @@ def env_int(name: str, default=None):
     try:
         value = os.getenv(name)
         return int(value) if value is not None else default
-    except ValueError:
-        return default
+    except ValueError as exc:
+        raise RuntimeError(f"{name} must be an integer") from exc
 
 
 def require(name: str) -> str:
@@ -45,7 +47,7 @@ API_ID = int(require("API_ID"))
 API_HASH = require("API_HASH")
 BOT_TOKEN = require("BOT_TOKEN")
 
-BASE_URL = normalize_base_url(os.getenv("BASE_URL"))
+BASE_URL = normalize_base_url(os.getenv("BASE_URL")).rstrip("/")
 DATABASE_URL = require("DATABASE_URL")
 REDIS_URL = require("REDIS_URL")
 
@@ -64,8 +66,35 @@ MAX_FILE_MB = env_int("MAX_FILE_MB", None)
 
 MAX_CONCURRENT_TRANSFERS = env_int("MAX_CONCURRENT_TRANSFERS", 3)
 
+MAX_PENDING_UPLOADS = env_int("MAX_PENDING_UPLOADS", 6)
+MIN_FREE_DISK_MB = env_int("MIN_FREE_DISK_MB", 128)
+
 STORAGE_BACKEND = os.getenv("STORAGE_BACKEND", "local")
 
 AWS_ENDPOINT_URL = os.getenv("AWS_ENDPOINT_URL")
 AWS_S3_BUCKET_NAME = os.getenv("AWS_S3_BUCKET_NAME")
 AWS_DEFAULT_REGION = os.getenv("AWS_DEFAULT_REGION", "auto")
+
+if STORAGE_BACKEND not in {"local", "s3"}:
+    raise RuntimeError("STORAGE_BACKEND must be local or s3")
+if STORAGE_BACKEND == "s3":
+    require("AWS_S3_BUCKET_NAME")
+if MAX_CONCURRENT_TRANSFERS < 1 or GLOBAL_RATE_LIMIT_WINDOW < 1:
+    raise RuntimeError("Transfer count and rate limit window must be positive")
+if min(MAX_PENDING_UPLOADS, MIN_FREE_DISK_MB, GLOBAL_RATE_LIMIT_REQUESTS) < 0:
+    raise RuntimeError("Queue capacity, disk reserve and request limits cannot be negative")
+if MAX_FILE_MB is not None and MAX_FILE_MB <= 0:
+    raise RuntimeError("MAX_FILE_MB must be positive or unset")
+
+
+def session_key(value: str | None) -> str:
+    if value and len(value.strip()) >= 32 and value.strip() != "change-this-to-a-long-random-string":
+        return value
+    logging.warning(
+        "Using a temporary admin session key. Set a random SESSION_SECRET of at least "
+        "32 characters to keep sessions valid across restarts."
+    )
+    return secrets.token_urlsafe(32)
+
+
+SESSION_SECRET = session_key(os.getenv("SESSION_SECRET")) if ADMIN_ENABLED else None

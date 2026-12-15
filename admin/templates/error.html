@@ -11,28 +11,14 @@ Unless required by applicable law or agreed to in writing, software
 distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 -->
-
-<!DOCTYPE html>
-<html>
-<head>
-  <title>{{ title }}</title>
-  <link rel="stylesheet" href="/static/css/admin.css">
-</head>
-
-<body class="centered">
-  <div class="card" style="max-width:420px;text-align:center">
-    <h2>{{ icon }} {{ title }}</h2>
-    <p style="margin-top:12px">{{ message }}</p>
-
-    {% if hint %}
-      <p class="muted" style="margin-top:8px">{{ hint }}</p>
-    {% endif %}
-
-    {% if back_url %}
-      <a href="{{ back_url }}" class="nav-link" style="margin-top:16px;display:inline-block">
-        ← Go back
-      </a>
-    {% endif %}
-  </div>
-</body>
-</html>
+{% extends "base.html" %}
+{% set page = "error" %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+  <section class="panel">
+    <h1>{{ title }}</h1>
+    <p>{{ message }}</p>
+    {% if hint %}<p class="hint">{{ hint }}</p>{% endif %}
+    {% if back_url %}<a href="{{ back_url }}">Go back</a>{% endif %}
+  </section>
+{% endblock %}
