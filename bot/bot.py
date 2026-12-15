@@ -16,7 +16,7 @@ from pyrogram import Client, filters
 from pyrogram.handlers import MessageHandler
 
 from bot.handlers.start import start_handler
-from bot.handlers.upload import upload_handler
+from bot.handlers.upload import UploadManager
 from bot.utils.mode import mode_handler
 from config import API_ID, API_HASH, BOT_TOKEN, MAX_CONCURRENT_TRANSFERS
 
@@ -30,15 +30,16 @@ async def create_bot() -> Client:
         in_memory=True,
         max_concurrent_transmissions=MAX_CONCURRENT_TRANSFERS,
     )
+    client.uploads = UploadManager()
     commands = filters.private & filters.text
     media = (
         filters.document | filters.video | filters.audio | filters.photo
         | filters.animation | filters.voice | filters.video_note
     )
     handlers = (
-        MessageHandler(start_handler, commands & filters.command(["start", "help"])),
+        MessageHandler(start_handler, commands & filters.command("start")),
         MessageHandler(mode_handler, commands & filters.command("mode")),
-        MessageHandler(upload_handler, filters.private & media),
+        MessageHandler(client.uploads.upload_handler, filters.private & media),
     )
     for handler in handlers:
         client.add_handler(handler)

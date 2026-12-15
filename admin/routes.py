@@ -18,6 +18,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from passlib.hash import argon2
 
+from app.client_ip import client_ip
 from app.state import purge
 from cache.redis import limited
 from db.database import Database
@@ -41,7 +42,7 @@ async def login(
     email: str = Form(...),
     password: str = Form(...),
 ):
-    ip = request.client.host if request.client else "unknown"
+    ip = client_ip(request)
     if await limited(f"rate:admin:{ip}", 10, 60):
         raise HTTPException(429, "Too many login attempts", headers={"Retry-After": "60"})
     admin = await Database.pool.fetchrow(

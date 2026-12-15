@@ -22,7 +22,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.responses import Response
 
-from config import ADMIN_ENABLED, BASE_URL
+from config import ADMIN_ENABLED, BASE_URL, SESSION_SECRET
 from admin.bootstrap import bootstrap_admin
 from admin.routes import router as admin_router
 
@@ -58,11 +58,12 @@ async def lifespan(app):
         tg_client = await create_bot()
         await tg_client.start()
         stack.push_async_callback(tg_client.stop)
+        stack.push_async_callback(tg_client.uploads.close)
         workers = tg_client.dispatcher.handler_worker_tasks
         if not any(not task.done() for task in workers):
             raise RuntimeError("No active Telegram update workers")
         logging.getLogger("uvicorn.error").info(
-            "Telegram @%s ready with /start, /help, /mode and uploads", tg_client.me.username
+            "Telegram @%s ready with /start, /mode and uploads", tg_client.me.username
         )
         cleanup = asyncio.create_task(cleanup_expired_files())
         try:
@@ -85,7 +86,7 @@ async def health():
 if ADMIN_ENABLED:
     app.add_middleware(
         SessionMiddleware,
-        secret_key=os.environ["SESSION_SECRET"],
+        secret_key=SESSION_SECRET,
         same_site="lax",
         https_only=not BASE_URL.startswith(("http://localhost:", "http://127.0.0.1:")),
     )

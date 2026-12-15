@@ -128,7 +128,8 @@ https://your-domain.com/admin
 - Cleans database records and Redis cache
 - Deletes expired objects from S3-compatible storage automatically
 - Failed deletions are retried. Pausing automatic cleanup leaves expired links inaccessible through the bot.
-- S3 redirects count when issued. Previously signed URLs can still work until their signature expires or the object is deleted.
+- Disabling a link stops new requests. Active transfers can finish. Signed URLs issued by older releases may work until expiry or object deletion.
+- An hourly recovery pass removes unfinished uploads older than 24 hours, including temporary files in app-created `.filelink-*` directories. For S3, also configure a bucket lifecycle rule to abort incomplete multipart uploads if your provider supports it.
 
 ---
 
@@ -137,7 +138,7 @@ https://your-domain.com/admin
 - Redis-backed
 - Proper `Retry-After` headers
 
-Behind a reverse proxy, set Uvicorn’s `FORWARDED_ALLOW_IPS` to your trusted proxy addresses so clients do not share a single rate limit.
+Railway deployments use the edge proxy’s `X-Real-IP` header when the connection comes from a private address and includes `X-Railway-Edge`. Keep direct access to the service network restricted to trusted peers. Behind another reverse proxy, set Uvicorn’s `FORWARDED_ALLOW_IPS` to your trusted proxy addresses so clients do not share a single rate limit.
 
 ---
 
@@ -153,8 +154,8 @@ This project supports **two storage backends**, selectable via environment varia
 ### S3-Compatible Object Storage (Recommended for Production)
 - Files are stored in an S3-compatible bucket
 - Supports **Railway Storage Buckets**, AWS S3, Cloudflare R2, and similar services
-- Files are served via **presigned URLs**
-- No service egress for downloads
+- The app streams downloads from the private bucket and checks each request, including single byte ranges. Service bandwidth charges can apply.
+- On [Railway public networking](https://docs.railway.com/networking/public-networking/specs-and-limits), long transfers may require a client that resumes interrupted downloads.
 - Files persist across deployments
 - Automatic cleanup when TTL expires
 
@@ -219,7 +220,11 @@ BOT_TOKEN=your_bot_token
 ### Upload Concurrency
 ```
 MAX_CONCURRENT_TRANSFERS=3
+MAX_PENDING_UPLOADS=6
+MIN_FREE_DISK_MB=128
 ```
+
+The bot accepts up to three active and six waiting uploads by default. Set `MAX_PENDING_UPLOADS=0` to refuse extra uploads immediately. Both storage backends require temporary disk space. Each transfer reserves its declared size and keeps the configured disk margin free. Files without a verifiable positive size are rejected. Omit `MAX_FILE_MB` for no additional per-file limit. Numeric settings must contain whole numbers.
 
 ### Database & Cache
 ```
@@ -228,7 +233,7 @@ REDIS_URL=redis://localhost:6379
 ```
 
 ### Storage Backend
-Choose where uploaded files are stored.
+Choose where uploaded files are stored. On upgrade, keep the original local upload path or S3 endpoint and bucket. The first startup infers legacy backends from stored paths and records the configured location. It cannot verify a previous bucket name. Later startups reject backend or location changes while files or pending transfers remain. Restore the original settings if this check fails. Changing settings does not migrate existing files.
 
 Local filesystem (default):
 ```
@@ -276,7 +281,7 @@ ADMIN_PASSWORD=
 SESSION_SECRET=
 ```
 
-Set a unique initial password and generate a session secret with `python -c "import secrets; print(secrets.token_urlsafe(32))"`. Admin sessions require HTTPS except on local development URLs.
+Set a unique initial password and generate a session secret with `python -c "import secrets; print(secrets.token_urlsafe(32))"`. If the key is missing, shorter than 32 characters or the old placeholder, the app generates a temporary key and logs a warning. Admins must sign in again after a restart in that case. Admin sessions require HTTPS except on local development URLs.
 
 ---
 
@@ -292,9 +297,11 @@ uvicorn app.main:app --reload --log-level warning
 
 ## 🐳 Running with Docker
 
+Mount a dedicated volume at `/app/uploads` for persistent local files. The default entrypoint starts as root, adjusts ownership and owner permissions on the mount directory only, then runs Uvicorn as UID/GID 10001. Existing files must be readable by that user. For a non-root override, provision a writable mount first.
+
 ```
 docker build -t telegram-file-link-bot .
-docker run -d --env-file .env -p 8000:8000 telegram-file-link-bot
+docker run -d --env-file .env -v filelink-uploads:/app/uploads -p 8000:8000 telegram-file-link-bot
 ```
 
 ---

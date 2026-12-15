@@ -12,15 +12,16 @@
 
 import asyncio
 import logging
-from datetime import datetime, timezone
+import re
 from pathlib import Path
 from urllib.parse import quote
 
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from starlette.background import BackgroundTask
 
+from app.client_ip import client_ip
 from app.state import s3
 from cache.redis import redis_client, limited
 from config import GLOBAL_RATE_LIMIT_REQUESTS, GLOBAL_RATE_LIMIT_WINDOW, STORAGE_BACKEND, AWS_S3_BUCKET_NAME
@@ -41,8 +42,7 @@ async def count_download(ip: str, file_id: str):
 
 @router.get("/file/{file_id}")
 async def get_file(file_id: str, request: Request):
-    # Uvicorn handles forwarded headers from configured trusted peers.
-    ip = request.client.host if request.client else "unknown"
+    ip = client_ip(request)
     if await limited(f"rate:global:{ip}", GLOBAL_RATE_LIMIT_REQUESTS, GLOBAL_RATE_LIMIT_WINDOW):
         raise HTTPException(429, "Rate limited", headers={"Retry-After": str(GLOBAL_RATE_LIMIT_WINDOW)})
 
@@ -64,23 +64,46 @@ async def get_file(file_id: str, request: Request):
         response.background = counter
         return response
 
+    return await bucket_response(row, request, headers, counter)
+
+
+class BucketResponse(StreamingResponse):
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            # Also close on client disconnect before the first chunk is sent.
+            self.body_stream.close()
+
+
+async def bucket_response(row, request, headers, counter):
     params = {"Bucket": AWS_S3_BUCKET_NAME, "Key": row["path"]}
+    requested = request.headers.get("range", "")
+    # S3 supports a single byte range. Fall back to a full response for
+    # multipart or conditional requests where the validator is unknown.
+    if not request.headers.get("if-range") and re.fullmatch(r"bytes=(?:[0-9]+-[0-9]*|-[0-9]+)", requested):
+        params["Range"] = requested
     try:
-        await asyncio.to_thread(s3.head_object, **params)
+        obj = await asyncio.to_thread(s3.get_object, **params)
     except ClientError as exc:
-        if exc.response["ResponseMetadata"]["HTTPStatusCode"] == 404:
+        status = exc.response["ResponseMetadata"]["HTTPStatusCode"]
+        if status == 404:
             raise HTTPException(404, "File missing") from exc
+        if status == 416:
+            raise HTTPException(416, "Range not satisfiable") from exc
+        raise HTTPException(503, "Storage unavailable") from exc
+    except BotoCoreError as exc:
         raise HTTPException(503, "Storage unavailable") from exc
 
-    lifetime = 3600
-    if row["expires_at"]:
-        remaining = (row["expires_at"] - datetime.now(timezone.utc)).total_seconds()
-        lifetime = min(lifetime, int(remaining))
-        if lifetime < 1:
-            raise HTTPException(404, "File expired")
-    params["ResponseContentDisposition"] = "attachment; filename*=UTF-8''" + quote(row["name"], safe="")
-    params["ResponseCacheControl"] = "private, no-store"
-    url = await asyncio.to_thread(
-        s3.generate_presigned_url, "get_object", Params=params, ExpiresIn=lifetime
+    headers["Content-Disposition"] = "attachment; filename*=UTF-8''" + quote(row["name"], safe="")
+    headers["Accept-Ranges"] = "bytes"
+    headers["Content-Length"] = str(obj["ContentLength"])
+    if "ContentRange" in obj:
+        headers["Content-Range"] = obj["ContentRange"]
+    response = BucketResponse(
+        obj["Body"].iter_chunks(chunk_size=256 * 1024),
+        media_type="application/octet-stream", headers=headers,
+        status_code=206 if "ContentRange" in obj else 200, background=counter,
     )
-    return RedirectResponse(url, status_code=302, headers=headers, background=counter)
+    response.body_stream = obj["Body"]
+    return response
