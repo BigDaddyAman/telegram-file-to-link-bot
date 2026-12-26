@@ -13,6 +13,7 @@
 import os
 import logging
 import secrets
+from urllib.parse import urlsplit
 from dotenv import load_dotenv
 
 load_dotenv(encoding="utf-8-sig")
@@ -71,14 +72,22 @@ MIN_FREE_DISK_MB = env_int("MIN_FREE_DISK_MB", 128)
 
 STORAGE_BACKEND = os.getenv("STORAGE_BACKEND", "local")
 
-AWS_ENDPOINT_URL = os.getenv("AWS_ENDPOINT_URL")
+AWS_ENDPOINT_URL = os.getenv("AWS_ENDPOINT_URL") or None
 AWS_S3_BUCKET_NAME = os.getenv("AWS_S3_BUCKET_NAME")
-AWS_DEFAULT_REGION = os.getenv("AWS_DEFAULT_REGION", "auto")
+AWS_DEFAULT_REGION = os.getenv("AWS_DEFAULT_REGION") or "auto"
+AWS_S3_ADDRESSING_STYLE = os.getenv("AWS_S3_ADDRESSING_STYLE") or "auto"
 
 if STORAGE_BACKEND not in {"local", "s3"}:
     raise RuntimeError("STORAGE_BACKEND must be local or s3")
 if STORAGE_BACKEND == "s3":
-    require("AWS_S3_BUCKET_NAME")
+    bucket = require("AWS_S3_BUCKET_NAME")
+    if AWS_S3_ADDRESSING_STYLE not in {"auto", "virtual", "path"}:
+        raise RuntimeError("AWS_S3_ADDRESSING_STYLE must be auto, virtual or path")
+    if AWS_ENDPOINT_URL and AWS_S3_ADDRESSING_STYLE == "auto":
+        host = (urlsplit(AWS_ENDPOINT_URL).hostname or "").rstrip(".")
+        aws = host.startswith(("s3.", "s3-")) and host.endswith((".amazonaws.com", ".amazonaws.com.cn"))
+        virtual = aws or host.endswith((".storageapi.dev", ".r2.cloudflarestorage.com", ".digitaloceanspaces.com"))
+        AWS_S3_ADDRESSING_STYLE = "virtual" if virtual and "." not in bucket else "path"
 if MAX_CONCURRENT_TRANSFERS < 1 or GLOBAL_RATE_LIMIT_WINDOW < 1:
     raise RuntimeError("Transfer count and rate limit window must be positive")
 if min(MAX_PENDING_UPLOADS, MIN_FREE_DISK_MB, GLOBAL_RATE_LIMIT_REQUESTS) < 0:

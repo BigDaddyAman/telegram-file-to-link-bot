@@ -25,7 +25,7 @@ from app.client_ip import client_ip
 from app.state import s3
 from cache.redis import redis_client, limited
 from config import GLOBAL_RATE_LIMIT_REQUESTS, GLOBAL_RATE_LIMIT_WINDOW, STORAGE_BACKEND, AWS_S3_BUCKET_NAME
-from db.database import Database
+from db.database import STORAGE_TARGET, Database
 
 router = APIRouter()
 
@@ -34,7 +34,8 @@ async def count_download(ip: str, file_id: str):
     try:
         if await redis_client.set(f"downloaded:{ip}:{file_id}", 1, nx=True, ex=3600):
             await Database.pool.execute(
-                "UPDATE files SET downloads = downloads + 1 WHERE file_id=$1", file_id
+                "UPDATE files SET downloads = downloads + 1 WHERE file_id=$1 AND storage_target=$2",
+                file_id, STORAGE_TARGET,
             )
     except Exception:
         logging.exception("Download statistics unavailable")
@@ -47,11 +48,13 @@ async def get_file(file_id: str, request: Request):
         raise HTTPException(429, "Rate limited", headers={"Retry-After": str(GLOBAL_RATE_LIMIT_WINDOW)})
 
     row = await Database.pool.fetchrow(
-        """SELECT path, name, expires_at FROM files
+        """SELECT path, name, storage_target FROM files
            WHERE file_id=$1 AND (expires_at IS NULL OR expires_at > NOW())""", file_id
     )
     if not row:
         raise HTTPException(404, "File not found")
+    if row["storage_target"] != STORAGE_TARGET:
+        raise HTTPException(503, "This file is offline. Ask the sender to upload it again and share a new link.")
 
     headers = {"Cache-Control": "private, no-store"}
     counter = BackgroundTask(count_download, ip, file_id)

@@ -12,6 +12,8 @@ A self-hosted **Telegram bot** that generates **secure, rate-limited download li
 The project can run **locally**, on a **VPS**, or on any cloud platform.  
 For the easiest setup, **Railway is recommended**.
 
+Prefer Rust? The [Rust version of this bot](https://github.com/BigDaddyAman/rust-telegram-file-to-link-bot) runs the core file-sharing features as a standalone binary. The admin dashboard is currently available in this Python version.
+
 ---
 
 ## 🚀 Deployment (Railway – Recommended)
@@ -233,7 +235,11 @@ REDIS_URL=redis://localhost:6379
 ```
 
 ### Storage Backend
-Choose where uploaded files are stored. On upgrade, keep the original local upload path or S3 endpoint and bucket. The first startup infers legacy backends from stored paths and records the configured location. It cannot verify a previous bucket name. Later startups reject backend or location changes while files or pending transfers remain. Restore the original settings if this check fails. Changing settings does not migrate existing files.
+You can switch between local storage, Railway Buckets, Cloudflare R2, and other S3 providers by updating the bot’s environment variables and redeploying. Keep the same PostgreSQL database and public domain.
+
+**Existing files stay where you uploaded them.** The dashboard, downloads, and cleanup use the currently connected storage location. Links to disconnected files show an offline message. Reconnect the original endpoint and bucket or remount the original volume at the same path to restore unexpired links. Expiration timers keep running while storage is offline. Cleanup resumes when you reconnect it.
+
+On the first upgrade, stop the older bot before starting this version. PostgreSQL assigns existing files and pending uploads to the previously saved storage location. If the database has no saved location, start with the original storage settings so older records can be assigned correctly.
 
 Local filesystem (default):
 ```
@@ -243,7 +249,10 @@ STORAGE_BACKEND=local
 S3-compatible storage:
 ```
 STORAGE_BACKEND=s3
+AWS_S3_ADDRESSING_STYLE=auto
 ```
+
+To switch buckets, replace the endpoint, bucket name, region, and access keys together. Use the bucket’s API endpoint without the bucket name. Leave the endpoint unset for Amazon S3. The `auto` setting recognizes Railway, R2, and DigitalOcean Spaces. Use `path` for older Railway buckets that require it, or `virtual` for a custom endpoint that uses bucket subdomains.
 > If not set, the bot defaults to local filesystem storage.
 
 ### Public URL
