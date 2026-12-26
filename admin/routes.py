@@ -21,7 +21,7 @@ from passlib.hash import argon2
 from app.client_ip import client_ip
 from app.state import purge
 from cache.redis import limited
-from db.database import Database
+from db.database import STORAGE_TARGET, Database
 from admin.settings_store import get_setting, set_setting
 from admin.auth import admin_required
 
@@ -74,8 +74,8 @@ async def settings_page(
           COALESCE(SUM(file_size), 0) AS used_bytes,
           COUNT(*) AS total_files,
           COALESCE(MAX(file_size), 0) AS largest_file
-        FROM files
-    """)
+        FROM files WHERE storage_target=$1
+    """, STORAGE_TARGET)
 
     cleanup = await get_setting("cleanup_enabled", "true")
 
@@ -123,39 +123,39 @@ async def dashboard(
           COUNT(*) FILTER (
             WHERE expires_at IS NULL OR expires_at > NOW()
           ) AS active_files
-        FROM files
-    """)
+        FROM files WHERE storage_target=$1
+    """, STORAGE_TARGET)
 
     files = await Database.pool.fetch("""
         SELECT file_id, name, downloads, expires_at, expires_at <= NOW() AS expired
         FROM files
-        WHERE name ILIKE $1
+        WHERE name ILIKE $1 AND storage_target=$2
         ORDER BY downloads DESC
         LIMIT 50
-    """, f"%{q or ''}%")
+    """, f"%{q or ''}%", STORAGE_TARGET)
 
     top_files = await Database.pool.fetch("""
         SELECT name, downloads
-        FROM files
+        FROM files WHERE storage_target=$1
         ORDER BY downloads DESC
         LIMIT 5
-    """)
+    """, STORAGE_TARGET)
 
     recent_files = await Database.pool.fetch("""
         SELECT name, created_at
-        FROM files
+        FROM files WHERE storage_target=$1
         ORDER BY created_at DESC
         LIMIT 5
-    """)
+    """, STORAGE_TARGET)
 
     expiring_files = await Database.pool.fetch("""
         SELECT name, expires_at
         FROM files
-        WHERE expires_at IS NOT NULL
+        WHERE storage_target=$1 AND expires_at IS NOT NULL
           AND expires_at > NOW()
         ORDER BY expires_at ASC
         LIMIT 5
-    """)
+    """, STORAGE_TARGET)
 
     return templates.TemplateResponse(
         request,
@@ -177,8 +177,8 @@ async def delete_file(file_id: str, auth=Depends(admin_required)):
         return auth
 
     row = await Database.pool.fetchrow(
-        "UPDATE files SET expires_at=NOW(), delete_pending=TRUE WHERE file_id=$1 RETURNING path",
-        file_id,
+        "UPDATE files SET expires_at=NOW(), delete_pending=TRUE WHERE file_id=$1 AND storage_target=$2 RETURNING path",
+        file_id, STORAGE_TARGET,
     )
     if row:
         try:
@@ -196,8 +196,8 @@ async def disable_file(file_id: str, auth=Depends(admin_required)):
         return auth
 
     await Database.pool.execute(
-        "UPDATE files SET expires_at = NOW() WHERE file_id=$1",
-        file_id,
+        "UPDATE files SET expires_at = NOW() WHERE file_id=$1 AND storage_target=$2",
+        file_id, STORAGE_TARGET,
     )
 
     return RedirectResponse("/admin/", status_code=303)

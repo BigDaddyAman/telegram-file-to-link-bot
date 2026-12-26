@@ -33,10 +33,12 @@ CREATE TABLE IF NOT EXISTS files (
 
 ALTER TABLE files ADD COLUMN IF NOT EXISTS backend TEXT;
 UPDATE files SET backend = CASE
+    WHEN path ~ '^([0-9]+|u-[0-9a-fA-F]{32})/[0-9a-fA-F]{32}$' THEN 's3'
     WHEN strpos(path, '/') > 0 OR strpos(path, chr(92)) > 0 THEN 'local'
     ELSE 's3'
 END WHERE backend IS NULL;
 ALTER TABLE files ADD COLUMN IF NOT EXISTS delete_pending BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE files ADD COLUMN IF NOT EXISTS storage_target TEXT;
 
 CREATE TABLE IF NOT EXISTS pending_uploads (
     file_id TEXT PRIMARY KEY,
@@ -44,6 +46,9 @@ CREATE TABLE IF NOT EXISTS pending_uploads (
     backend TEXT NOT NULL,
     started_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE pending_uploads ADD COLUMN IF NOT EXISTS storage_target TEXT;
+ALTER TABLE pending_uploads ADD COLUMN IF NOT EXISTS multipart_id TEXT;
 
 CREATE INDEX IF NOT EXISTS idx_files_expires
 ON files (expires_at);
@@ -71,24 +76,29 @@ INSERT INTO settings (key, value) VALUES
 ON CONFLICT (key) DO NOTHING;
 """
 
-async def check_storage(conn):
+def storage_identity() -> str:
     target = (str(Path("uploads").resolve()) if STORAGE_BACKEND == "local" else
               f"{(AWS_ENDPOINT_URL or '').rstrip('/')}|{AWS_S3_BUCKET_NAME}")
-    identity = STORAGE_BACKEND + ":" + hashlib.sha256(target.encode()).hexdigest()
-    await conn.execute(
-        "INSERT INTO settings (key, value) VALUES ('storage_target', $1) ON CONFLICT DO NOTHING",
-        identity,
-    )
+    return STORAGE_BACKEND + ":" + hashlib.sha256(target.encode()).hexdigest()
+
+
+STORAGE_TARGET = storage_identity()
+
+
+async def migrate_storage(conn):
     previous = await conn.fetchval("SELECT value FROM settings WHERE key='storage_target' FOR UPDATE")
-    if await conn.fetchval(
-        """SELECT EXISTS(SELECT FROM files WHERE backend <> $1)
-               OR EXISTS(SELECT FROM pending_uploads WHERE backend <> $1)""", STORAGE_BACKEND
+    if previous == "per-file":
+        return
+    legacy = previous or STORAGE_TARGET
+    for query in (
+        "UPDATE files SET storage_target=$1 WHERE storage_target IS NULL AND backend=$2",
+        "UPDATE pending_uploads SET storage_target=$1 WHERE storage_target IS NULL AND backend=$2",
     ):
-        raise RuntimeError("Existing uploads use a different STORAGE_BACKEND. Restore it before startup.")
-    if previous != identity:
-        if await conn.fetchval("SELECT EXISTS(SELECT FROM files) OR EXISTS(SELECT FROM pending_uploads)"):
-            raise RuntimeError("Storage location changed. Restore the original volume path or S3 bucket.")
-        await conn.execute("UPDATE settings SET value=$1 WHERE key='storage_target'", identity)
+        await conn.execute(query, legacy, legacy.partition(":")[0])
+    await conn.execute(
+        """INSERT INTO settings (key, value) VALUES ('storage_target', 'per-file')
+           ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value"""
+    )
 
 
 class Database:
@@ -113,7 +123,7 @@ class Database:
             await conn.execute(CREATE_ADMINS_TABLE_SQL)
             await conn.execute(CREATE_SETTINGS_TABLE_SQL)
             await conn.execute(INSERT_DEFAULT_SETTINGS_SQL)
-            await check_storage(conn)
+            await migrate_storage(conn)
 
     @classmethod
     async def close(cls):

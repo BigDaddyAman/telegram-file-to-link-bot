@@ -33,7 +33,7 @@ from config import (
     AWS_S3_BUCKET_NAME, BASE_URL, MAX_CONCURRENT_TRANSFERS, MAX_FILE_MB,
     MAX_PENDING_UPLOADS, MIN_FREE_DISK_MB, STORAGE_BACKEND,
 )
-from db.database import Database
+from db.database import STORAGE_TARGET, Database
 
 log = logging.getLogger(__name__)
 MIB = 1024 * 1024
@@ -205,8 +205,8 @@ async def store_and_publish(temp, file_id, name, actual, ttl, resources):
     key = uuid.uuid4().hex
     stored_path = str(UPLOAD_DIR / key) if STORAGE_BACKEND == "local" else key
     await Database.pool.execute(
-        "INSERT INTO pending_uploads (file_id, path, backend) VALUES ($1, $2, $3)",
-        file_id, stored_path, STORAGE_BACKEND,
+        "INSERT INTO pending_uploads (file_id, path, backend, storage_target) VALUES ($1, $2, $3, $4)",
+        file_id, stored_path, STORAGE_BACKEND, STORAGE_TARGET,
     )
     transfer = None
     publishing = False
@@ -227,12 +227,12 @@ async def store_and_publish(temp, file_id, name, actual, ttl, resources):
         publishing = True
         result = await Database.pool.execute(
             """WITH ready AS (
-                   DELETE FROM pending_uploads WHERE file_id=$1 AND backend=$5
-                   RETURNING file_id, path, backend
+                   DELETE FROM pending_uploads WHERE file_id=$1 AND storage_target=$5
+                   RETURNING file_id, path, backend, storage_target
                )
-               INSERT INTO files (file_id, path, backend, name, file_size, expires_at)
-               SELECT file_id, path, backend, $2, $3, $4 FROM ready""",
-            file_id, name, actual, expires_at, STORAGE_BACKEND,
+               INSERT INTO files (file_id, path, backend, storage_target, name, file_size, expires_at)
+               SELECT file_id, path, backend, storage_target, $2, $3, $4 FROM ready""",
+            file_id, name, actual, expires_at, STORAGE_TARGET,
         )
         if result != "INSERT 0 1":
             raise RuntimeError("Upload record missing")
@@ -248,8 +248,8 @@ async def store_and_publish(temp, file_id, name, actual, ttl, resources):
             removed = await discard_pending(file_id)
             if not removed and not isinstance(exc, asyncio.CancelledError):
                 if await Database.pool.fetchval(
-                    "SELECT EXISTS(SELECT FROM files WHERE file_id=$1 AND path=$2)",
-                    file_id, stored_path,
+                    "SELECT EXISTS(SELECT FROM files WHERE file_id=$1 AND path=$2 AND storage_target=$3)",
+                    file_id, stored_path, STORAGE_TARGET,
                 ):
                     log.warning("Confirmed publication after database error", exc_info=exc)
                     return
