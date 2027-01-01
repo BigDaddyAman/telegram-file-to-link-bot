@@ -9,5 +9,8 @@ passlib[argon2]
 argon2-cffi==25.1.0
 python-multipart==0.0.37
 itsdangerous==2.2.0
+pyotp==2.12.5
+qrcode==8.3.1
+cryptography==51.0.1
 Jinja2==3.1.6
 boto3==1.45.11

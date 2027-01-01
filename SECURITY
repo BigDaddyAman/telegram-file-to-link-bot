@@ -27,6 +27,7 @@ We aim to acknowledge reports within **48 hours**.
 ### In scope
 - File upload and download logic
 - Admin dashboard authentication and authorization
+- Authenticator setup, code verification and account recovery
 - Session handling and cookies
 - Rate limiting and abuse prevention
 - Telegram bot commands and access control
@@ -41,13 +42,23 @@ We aim to acknowledge reports within **48 hours**.
 
 ---
 
+## Admin sign-in
+
+The dashboard checks your password before asking for an authenticator code. If you enable two-factor authentication, the password alone can’t open the dashboard. Changing your two-factor settings signs out other sessions.
+
+The server generates the QR code locally. Anyone who copies it or the manual setup key can generate valid codes. Keep both out of screenshots, logs and bug reports.
+
+PostgreSQL stores encrypted authenticator secrets and hashes of single-use recovery codes. Back up `ADMIN_TOTP_KEY` separately. Changing or removing it while two-factor authentication is on will prevent authenticator codes from working. Restore the original key or use a recovery code to sign in and set up the authenticator again.
+
+If you suspect someone copied your recovery codes, replace them in **Settings → Security**. If they copied the QR code, turn off two-factor authentication and set it up again to get a new secret.
+
 ## Known Security Limitations
 
 The following limitations are known and documented:
 
-- CSRF protection is **not currently implemented** for admin POST routes
+- Two-factor verification and setup forms check a CSRF token. Other admin forms still lack explicit CSRF checks.
 - A strong `SESSION_SECRET` **must be provided in production**
-- Admin authentication relies on server-side sessions
+- Admin sessions use signed browser cookies. Signing out clears the browser cookie but doesn’t invalidate a copy taken earlier.
 - File deletion assumes database integrity and trusted file paths
 - Download links are protected by obscurity and rate limiting, not user auth
 - Telegram bot access is restricted by configuration (`ALLOWED_USER_IDS`)

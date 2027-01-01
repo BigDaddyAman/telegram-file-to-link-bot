@@ -12,6 +12,8 @@
 
 import asyncio
 import logging
+import secrets
+import time
 
 from fastapi import APIRouter, Request, Depends, Form, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -24,9 +26,30 @@ from cache.redis import limited
 from db.database import STORAGE_TARGET, Database
 from admin.settings_store import get_setting, set_setting
 from admin.auth import admin_required
+from admin import totp
+from config import ADMIN_TOTP_KEY
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 templates = Jinja2Templates(directory="admin/templates")
+
+
+def security_page(request, view, status=200, **context):
+    return templates.TemplateResponse(
+        request, "security.html", {"view": view, **context},
+        status_code=status, headers={"Cache-Control": "no-store"},
+    )
+
+
+def sign_in(request, admin_id, version):
+    request.session.clear()
+    request.session.update(admin_id=admin_id, auth_version=version, csrf=secrets.token_urlsafe())
+
+
+def check_csrf(request, token):
+    expected = request.session.get("csrf")
+    if not expected or not token.isascii() or not secrets.compare_digest(expected, token):
+        raise HTTPException(403, "Invalid form token.")
+
 
 @router.get("")
 async def admin_root():
@@ -46,7 +69,7 @@ async def login(
     if await limited(f"rate:admin:{ip}", 10, 60):
         raise HTTPException(429, "Too many login attempts", headers={"Retry-After": "60"})
     admin = await Database.pool.fetchrow(
-        "SELECT id, password_hash FROM admins WHERE email=$1",
+        "SELECT id, password_hash, auth_version, totp_secret IS NOT NULL AS enabled FROM admins WHERE email=$1",
         email,
     )
 
@@ -58,8 +81,90 @@ async def login(
             status_code=401,
         )
 
-    request.session["admin_id"] = admin["id"]
+    if admin["enabled"]:
+        request.session.clear()
+        request.session.update(pending_id=admin["id"], pending_version=admin["auth_version"],
+                               deadline=time.time() + 300, csrf=secrets.token_urlsafe())
+        return security_page(request, "verify")
+    sign_in(request, admin["id"], admin["auth_version"])
     return RedirectResponse("/admin/", status_code=303)
+
+
+@router.post("/verify")
+async def verify(request: Request, code: str = Form(...), csrf: str = Form(...)):
+    check_csrf(request, csrf)
+    session = request.session
+    if not session.get("pending_id") or session.get("deadline", 0) <= time.time():
+        return RedirectResponse("/admin/login", status_code=303)
+    await totp.throttle(session["pending_id"], "login")
+    admin = await Database.pool.fetchrow(
+        """SELECT id, auth_version, totp_secret FROM admins
+           WHERE id=$1 AND auth_version=$2 AND totp_secret IS NOT NULL""",
+        session["pending_id"], session["pending_version"],
+    )
+    if not admin:
+        return RedirectResponse("/admin/login", status_code=303)
+    factor = await totp.consume_factor(admin, code)
+    if not factor:
+        return security_page(request, "verify", 401, error="Invalid or already used code. Try a new code.")
+    sign_in(request, admin["id"], admin["auth_version"])
+    if factor == "recovery":
+        session["recovered_until"] = time.time() + 300
+        return RedirectResponse("/admin/settings", status_code=303)
+    return RedirectResponse("/admin/", status_code=303)
+
+
+@router.post("/security")
+async def security(request: Request, action: str = Form(...), csrf: str = Form(...),
+                   password: str = Form(""), code: str = Form(""), auth=Depends(admin_required)):
+    if isinstance(auth, RedirectResponse):
+        return auth
+    check_csrf(request, csrf)
+    session = request.session
+    admin_id = session["admin_id"]
+    await totp.throttle(admin_id, "settings")
+    admin = await Database.pool.fetchrow(
+        """SELECT id, email, password_hash, totp_secret, auth_version FROM admins
+           WHERE id=$1 AND auth_version=$2""", admin_id, session.get("auth_version", 0),
+    )
+    if not admin:
+        raise HTTPException(403, "Sign in again.")
+    version = admin["auth_version"]
+    if action == "confirm" and not admin["totp_secret"] and session.get("setup"):
+        token = session["setup"]
+        secret = totp.decrypt_secret(token, ttl=600)
+        step = totp.matching_step(secret, code.strip())
+        if step is None:
+            return security_page(request, "confirm", 400, error="Invalid code. Check your device clock and retry.")
+    else:
+        if not password or not await asyncio.to_thread(argon2.verify, password, admin["password_hash"]):
+            raise HTTPException(401, "Incorrect password. Return to Settings to try again.")
+        if action == "start" and not admin["totp_secret"]:
+            key = totp.cipher()
+            secret, qr = await asyncio.to_thread(totp.enrollment, admin["email"])
+            session["setup"] = key.encrypt(secret.encode()).decode()
+            return security_page(request, "confirm", qr=qr, secret=secret)
+        if action not in ("disable", "regenerate") or not admin["totp_secret"]:
+            raise HTTPException(400, "Start again from Settings.")
+        if session.get("recovered_until", 0) <= time.time() and not await totp.consume_factor(admin, code):
+            raise HTTPException(401, "Invalid or used code. Return to Settings and use a new code.")
+        token = admin["totp_secret"] if action == "regenerate" else None
+        step = None
+
+    codes = totp.recovery_codes() if token else []
+    updated = await Database.pool.fetchval(
+        """UPDATE admins SET totp_secret=$3, recovery_hashes=$4, auth_version=auth_version+1,
+           totp_last_step=CASE WHEN $3::text IS NULL THEN NULL ELSE COALESCE($5, totp_last_step) END
+           WHERE id=$1 AND auth_version=$2 RETURNING auth_version""",
+        admin_id, version, token, [totp.recovery_hash(c) for c in codes], step,
+    )
+    if updated is None:
+        raise HTTPException(409, "Security settings changed. Sign in again.")
+    sign_in(request, admin_id, updated)
+    if codes:
+        return security_page(request, "codes", codes=codes)
+    return RedirectResponse("/admin/settings", status_code=303)
+
 
 @router.get("/settings", response_class=HTMLResponse)
 async def settings_page(
@@ -78,6 +183,11 @@ async def settings_page(
     """, STORAGE_TARGET)
 
     cleanup = await get_setting("cleanup_enabled", "true")
+    security_state = await Database.pool.fetchrow(
+        """SELECT totp_secret IS NOT NULL AS enabled, cardinality(recovery_hashes) AS remaining
+           FROM admins WHERE id=$1""", request.session["admin_id"],
+    )
+    request.session.setdefault("csrf", secrets.token_urlsafe())
 
     return templates.TemplateResponse(
         request,
@@ -88,7 +198,11 @@ async def settings_page(
             "total_files": stats["total_files"],
             "largest_file": stats["largest_file"],
             "cleanup_enabled": cleanup == "true",
+            "security": security_state,
+            "configured": bool(ADMIN_TOTP_KEY),
+            "recovered": request.session.get("recovered_until", 0) > time.time(),
         },
+        headers={"Cache-Control": "no-store"},
     )
 
 @router.post("/settings/save")

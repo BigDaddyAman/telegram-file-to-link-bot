@@ -13,8 +13,15 @@
 from fastapi import Request
 from fastapi.responses import RedirectResponse
 
-def admin_required(request: Request):
-    if not request.session.get("admin_id"):
+from db.database import Database
+
+
+async def admin_required(request: Request):
+    admin_id = request.session.get("admin_id")
+    if not admin_id or not await Database.pool.fetchval(
+        "SELECT 1 FROM admins WHERE id=$1 AND auth_version=$2",
+        admin_id, request.session.get("auth_version", 0),
+    ):
         return RedirectResponse(
             url="/admin/login",
             status_code=303,

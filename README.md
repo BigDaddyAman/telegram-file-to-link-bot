@@ -97,7 +97,7 @@ PostgreSQL stores TTL preferences in seconds. Existing Redis preferences migrate
 Enabled only if `ADMIN_ENABLED=true`.
 
 Features:
-- Secure session-based login
+- Email and password sign-in with optional authenticator codes (TOTP)
 - View total files, downloads, and active files
 - Search files by name
 - Disable files (expire immediately)
@@ -288,9 +288,27 @@ ADMIN_ENABLED=true
 ADMIN_EMAIL=admin@example.com
 ADMIN_PASSWORD=
 SESSION_SECRET=
+ADMIN_TOTP_KEY=
 ```
 
 Set a unique initial password and generate a session secret with `python -c "import secrets; print(secrets.token_urlsafe(32))"`. If the key is missing, shorter than 32 characters or the old placeholder, the app generates a temporary key and logs a warning. Admins must sign in again after a restart in that case. Admin sessions require HTTPS except on local development URLs.
+
+#### Authenticator app (optional)
+
+Leave `ADMIN_TOTP_KEY` empty if you only want password sign-in. To enable setup, generate a key once with Python.
+
+```cmd
+python -c "import base64, secrets; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())"
+```
+
+Save the output, including the final `=`, as `ADMIN_TOTP_KEY` in Railway Variables or your local `.env`. Keep a backup separate from the database. This key encrypts the authenticator secrets in PostgreSQL. Use a different value for `SESSION_SECRET`.
+
+1. Restart the app and open **Admin → Settings → Security**.
+2. Enter your password and select **Set up authenticator**.
+3. Scan the QR code in your authenticator app. If you're on the same phone, select **Enter a setup key instead**.
+4. Enter the six-digit code and save the ten recovery codes in a password manager. You’ll only see them once.
+
+At your next sign-in, enter your password, then a fresh code. If you lose your phone, use one recovery code instead. You’ll land in Settings. Within five minutes, enter your password to turn off two-factor authentication, then set it up on your new phone.
 
 ---
 
