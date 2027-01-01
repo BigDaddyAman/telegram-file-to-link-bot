@@ -1,11 +1,11 @@
 {% extends "base.html" %}
 {% set page = "login" %}
-{% block title %}Two-factor authentication{% endblock %}
+{% block title %}Authenticator app{% endblock %}
 {% block content %}
   <section class="panel factor">
     {% if view == "codes" %}
       <h1>Save recovery codes</h1>
-      <p>Two-factor authentication is on. Store these codes somewhere safe. Each works once and this list is shown only now.</p>
+      <p>Your authenticator is on. Save these codes in case you lose your phone. Each works once and this list is shown only now.</p>
       <pre>{% for code in codes %}{{ code }}{{ "\n" }}{% endfor %}</pre>
     {% else %}
       {% if view == "verify" %}
@@ -26,7 +26,7 @@
         <label for="code">Verification code</label>
         <input id="code" name="code" autocomplete="one-time-code" maxlength="24" required
                {% if view == "confirm" %}inputmode="numeric" pattern="[0-9]{6}"{% endif %}>
-        <button class="primary">{{ 'Verify' if view == 'verify' else 'Enable two-factor authentication' }}</button>
+        <button class="primary">{{ 'Verify' if view == 'verify' else 'Enable authenticator' }}</button>
       </form>
     {% endif %}
     {% if view == "verify" %}

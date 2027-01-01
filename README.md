@@ -308,7 +308,11 @@ Save the output, including the final `=`, as `ADMIN_TOTP_KEY` in Railway Variabl
 3. Scan the QR code in your authenticator app. If you're on the same phone, select **Enter a setup key instead**.
 4. Enter the six-digit code and save the ten recovery codes in a password manager. You’ll only see them once.
 
-At your next sign-in, enter your password, then a fresh code. If you lose your phone, use one recovery code instead. You’ll land in Settings. Within five minutes, enter your password to turn off two-factor authentication, then set it up on your new phone.
+With one admin account, the sign-in page asks for a **TOTP code**. Enter a fresh six-digit code, or select **Use password instead** to sign in with your email and password. Either method works on its own. This is single-factor sign-in, including for accounts enrolled before this update.
+
+If you lose your phone, sign in with your password. In **Settings → Security**, enter your password and a recovery code, select **Turn off authenticator**, then set it up on your new phone.
+
+If the database contains more than one admin, sign in with email and password first. Enrolled accounts then need an authenticator or recovery code.
 
 ---
 

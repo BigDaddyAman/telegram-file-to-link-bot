@@ -183,6 +183,14 @@ input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--blue); mar
 :is(.login, .error) p, .error a { margin-top: 16px; }
 .login label { display: block; margin: 20px 0 6px; }
 .login .primary { width: 100%; margin-top: 28px; }
+.login input[autocomplete="one-time-code"][inputmode="numeric"] {
+  text-align: center;
+  font-size: 1.5rem;
+  letter-spacing: .32em;
+  padding-left: calc(12px + .32em);
+}
+.login #code-hint { margin-top: 8px; color: var(--muted); font-size: .875rem; }
+.login-alternative { text-align: center; }
 
 @media (max-width: 900px) {
   .activity { grid-template-columns: 1fr; }

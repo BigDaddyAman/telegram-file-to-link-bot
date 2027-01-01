@@ -44,19 +44,23 @@ We aim to acknowledge reports within **48 hours**.
 
 ## Admin sign-in
 
-The dashboard checks your password before asking for an authenticator code. If you enable two-factor authentication, the password alone can’t open the dashboard. Changing your two-factor settings signs out other sessions.
+With one admin account, either a current TOTP code or the admin email and password grants full dashboard access. This also applies to existing enrollments after upgrading. A stolen password still works even when an authenticator is enabled. Keep the password unique and restrict dashboard access where possible.
+
+The code-only form accepts the current 30-second code once. It limits attempts by IP and account. Recovery codes can’t be used alone. Changing authenticator settings requires the password and proof of access to the authenticator or a recovery code. Changes sign out other sessions.
+
+With multiple admins, enrolled accounts still require a password followed by an authenticator or recovery code. Returning to one admin account automatically restores single-factor sign-in.
 
 The server generates the QR code locally. Anyone who copies it or the manual setup key can generate valid codes. Keep both out of screenshots, logs and bug reports.
 
-PostgreSQL stores encrypted authenticator secrets and hashes of single-use recovery codes. Back up `ADMIN_TOTP_KEY` separately. Changing or removing it while two-factor authentication is on will prevent authenticator codes from working. Restore the original key or use a recovery code to sign in and set up the authenticator again.
+PostgreSQL stores encrypted authenticator secrets and hashes of single-use recovery codes. Back up `ADMIN_TOTP_KEY` separately. Changing or removing it prevents authenticator codes from working. Restore the original key or use your password and a recovery code to set up the authenticator again.
 
-If you suspect someone copied your recovery codes, replace them in **Settings → Security**. If they copied the QR code, turn off two-factor authentication and set it up again to get a new secret.
+If you suspect someone copied your recovery codes, replace them in **Settings → Security**. If they copied the QR code, turn off the authenticator and set it up again to get a new secret.
 
 ## Known Security Limitations
 
 The following limitations are known and documented:
 
-- Two-factor verification and setup forms check a CSRF token. Other admin forms still lack explicit CSRF checks.
+- Sign-in and authenticator forms check a CSRF token. Other admin forms still lack explicit CSRF checks.
 - A strong `SESSION_SECRET` **must be provided in production**
 - Admin sessions use signed browser cookies. Signing out clears the browser cookie but doesn’t invalidate a copy taken earlier.
 - File deletion assumes database integrity and trusted file paths

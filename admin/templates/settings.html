@@ -20,15 +20,21 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
     <h2>Security</h2>
     <div class="panel factor">
       <strong>Authenticator app · {{ 'On' if security.enabled else 'Off' }}</strong>
+      {% if security.single_admin and (configured or security.enabled) %}
+        <p>With an authenticator enabled, either a TOTP code or your email and password can open this dashboard. Each works on its own.</p>
+      {% endif %}
       {% if security.enabled %}
         <p>{{ security.remaining }} recovery codes left. Generating new codes replaces all previous codes.</p>
+        {% if security.single_admin %}
+          <p>Lost your phone? Enter your password and a recovery code below to turn off the authenticator.</p>
+        {% endif %}
         {% if recovered %}
           <p role="status">You used a recovery code. To replace a lost authenticator, turn off verification within five minutes and set it up again.</p>
         {% endif %}
-      {% elif configured %}
+      {% elif configured and not security.single_admin %}
         <p>Require a code from your authenticator app after your password.</p>
-      {% else %}
-        <p>Set ADMIN_TOTP_KEY on the server to allow two-factor setup.</p>
+      {% elif not configured %}
+        <p>Set ADMIN_TOTP_KEY on the server to allow authenticator setup.</p>
       {% endif %}
       {% if security.enabled or configured %}
         <form method="post" action="/admin/security">
@@ -44,7 +50,7 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
             <select id="action" name="action" required>
               <option value="">Select an action</option>
               <option value="regenerate">Replace recovery codes</option>
-              <option value="disable">Turn off two-factor authentication</option>
+              <option value="disable">Turn off authenticator</option>
             </select>
             <button class="primary">Apply change</button>
           {% else %}

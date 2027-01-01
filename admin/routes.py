@@ -55,33 +55,70 @@ def check_csrf(request, token):
 async def admin_root():
     return RedirectResponse("/admin/", status_code=302)
 
+async def single_authenticator():
+    if not ADMIN_TOTP_KEY:
+        return None
+    return await Database.pool.fetchrow(
+        """SELECT id, auth_version, totp_secret FROM admins
+           WHERE totp_secret IS NOT NULL AND (SELECT count(*) FROM admins)=1"""
+    )
+
+
+def login_form(request, *, authenticator=False, has_authenticator=False, error=None, status=200):
+    request.session.setdefault("csrf", secrets.token_urlsafe())
+    return templates.TemplateResponse(
+        request, "login.html", {"authenticator": authenticator, "has_authenticator": has_authenticator,
+                                "error": error},
+        status_code=status, headers={"Cache-Control": "no-store"},
+    )
+
+
 @router.get("/login", response_class=HTMLResponse)
-async def login_page(request: Request):
-    return templates.TemplateResponse(request, "login.html")
+async def login_page(request: Request, method: str = ""):
+    enabled = bool(await single_authenticator())
+    return login_form(request, authenticator=method != "password" and enabled, has_authenticator=enabled)
+
+
+@router.post("/login/totp")
+async def login_totp(request: Request, csrf: str = Form(...), code: str = Form(...)):
+    check_csrf(request, csrf)
+    admin = await single_authenticator()
+    if not admin:
+        return RedirectResponse("/admin/login", status_code=303)
+    if (await limited(f"rate:admin:code:ip:{client_ip(request)}", 5, 300)
+            or await limited(f"rate:admin:code:account:{admin['id']}", 5, 300)
+            or await limited(f"rate:admin:code:daily:{admin['id']}", 30, 86400)):
+        return login_form(request, authenticator=True, status=429,
+                          error="Too many attempts. Use your password or try again later.")
+    if not await totp.consume_factor(admin, code, login=True):
+        return login_form(request, authenticator=True, status=401,
+                          error="Invalid or already used code. Wait for the next code and try again.")
+    sign_in(request, admin["id"], admin["auth_version"])
+    return RedirectResponse("/admin/", status_code=303)
 
 @router.post("/login")
 async def login(
     request: Request,
     email: str = Form(...),
     password: str = Form(...),
+    csrf: str = Form(...),
 ):
+    check_csrf(request, csrf)
     ip = client_ip(request)
     if await limited(f"rate:admin:{ip}", 10, 60):
         raise HTTPException(429, "Too many login attempts", headers={"Retry-After": "60"})
     admin = await Database.pool.fetchrow(
-        "SELECT id, password_hash, auth_version, totp_secret IS NOT NULL AS enabled FROM admins WHERE email=$1",
+        """SELECT id, password_hash, auth_version,
+                  totp_secret IS NOT NULL AND (SELECT count(*) FROM admins)>1 AS require_factor
+           FROM admins WHERE email=$1""",
         email,
     )
 
     if not admin or not await asyncio.to_thread(argon2.verify, password, admin["password_hash"]):
-        return templates.TemplateResponse(
-            request,
-            "login.html",
-            {"request": request, "error": "Invalid credentials"},
-            status_code=401,
-        )
+        return login_form(request, has_authenticator=bool(await single_authenticator()),
+                          error="Invalid credentials", status=401)
 
-    if admin["enabled"]:
+    if admin["require_factor"]:
         request.session.clear()
         request.session.update(pending_id=admin["id"], pending_version=admin["auth_version"],
                                deadline=time.time() + 300, csrf=secrets.token_urlsafe())
@@ -184,7 +221,8 @@ async def settings_page(
 
     cleanup = await get_setting("cleanup_enabled", "true")
     security_state = await Database.pool.fetchrow(
-        """SELECT totp_secret IS NOT NULL AS enabled, cardinality(recovery_hashes) AS remaining
+        """SELECT totp_secret IS NOT NULL AS enabled, cardinality(recovery_hashes) AS remaining,
+                  (SELECT count(*) FROM admins)=1 AS single_admin
            FROM admins WHERE id=$1""", request.session["admin_id"],
     )
     request.session.setdefault("csrf", secrets.token_urlsafe())

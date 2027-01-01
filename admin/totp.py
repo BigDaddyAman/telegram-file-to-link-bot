@@ -38,12 +38,12 @@ def enrollment(email):
     return secret, qr
 
 
-def matching_step(secret, code):
+def matching_step(secret, code, *, current_only=False):
     if len(code) != 6 or not code.isascii() or not code.isdigit():
         return None
     otp = pyotp.TOTP(secret)
     now = int(time.time()) // otp.interval
-    for step in (now, now - 1, now + 1):
+    for step in ((now,) if current_only else (now, now - 1, now + 1)):
         if otp.verify(code, for_time=step * otp.interval):
             return step
     return None
@@ -62,10 +62,10 @@ async def throttle(admin_id, purpose):
         raise HTTPException(429, "Too many attempts. Try again in five minutes.")
 
 
-async def consume_factor(admin, code):
+async def consume_factor(admin, code, *, login=False):
     code = code.strip()
     if len(code) == 6:
-        step = matching_step(decrypt_secret(admin["totp_secret"]), code)
+        step = matching_step(decrypt_secret(admin["totp_secret"]), code, current_only=login)
         if step is None:
             return None
         used = await Database.pool.fetchval(
@@ -74,6 +74,8 @@ async def consume_factor(admin, code):
             admin["id"], admin["auth_version"], step,
         )
         return "totp" if used else None
+    if login:
+        return None
     used = await Database.pool.fetchval(
         """UPDATE admins SET recovery_hashes=array_remove(recovery_hashes, $3)
            WHERE id=$1 AND auth_version=$2 AND $3=ANY(recovery_hashes) RETURNING id""",

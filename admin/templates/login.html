@@ -18,12 +18,28 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
   <section class="panel">
     <h1>Admin sign in</h1>
     {% if error %}<p class="danger" role="alert">{{ error }}</p>{% endif %}
+    {% if authenticator %}
+    <form method="post" action="/admin/login/totp">
+      <input type="hidden" name="csrf" value="{{ request.session.csrf }}">
+      <label for="code">TOTP code</label>
+      <input id="code" name="code" type="text" autocomplete="one-time-code" inputmode="numeric"
+             pattern="[0-9]{6}" maxlength="6" placeholder="000000" aria-describedby="code-hint" required autofocus>
+      <p id="code-hint">Enter the six-digit code from your authenticator app.</p>
+      <button class="primary">Sign in</button>
+    </form>
+    <p class="login-alternative"><a href="/admin/login?method=password">Use password instead</a></p>
+    {% else %}
     <form method="post" action="/admin/login">
+      <input type="hidden" name="csrf" value="{{ request.session.csrf }}">
       <label for="email">Email address</label>
       <input id="email" type="email" name="email" autocomplete="username" required>
       <label for="password">Password</label>
       <input id="password" type="password" name="password" autocomplete="current-password" required>
       <button class="primary">Sign in</button>
     </form>
+    {% if has_authenticator %}
+    <p class="login-alternative"><a href="/admin/login">Use TOTP code instead</a></p>
+    {% endif %}
+    {% endif %}
   </section>
 {% endblock %}
