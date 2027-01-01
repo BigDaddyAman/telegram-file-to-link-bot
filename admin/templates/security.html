@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% set page = "login" %}
+{% block title %}Authenticator app{% endblock %}
+{% block content %}
+  <section class="panel factor">
+    {% if view == "codes" %}
+      <h1>Save recovery codes</h1>
+      <p>Your authenticator is on. Save these codes in case you lose your phone. Each works once and this list is shown only now.</p>
+      <pre>{% for code in codes %}{{ code }}{{ "\n" }}{% endfor %}</pre>
+    {% else %}
+      {% if view == "verify" %}
+        <h1>Verify your sign-in</h1>
+        <p>Enter your six-digit authenticator code or one recovery code within five minutes.</p>
+      {% else %}
+        <h1>Set up authenticator</h1>
+        {% if qr %}
+          <p>Scan this QR code in your authenticator app. Enter the six-digit code within ten minutes.</p>
+          <img src="data:image/svg+xml;base64,{{ qr }}" alt="Authenticator setup QR code">
+          <details><summary>Enter a setup key instead</summary><code>{{ secret }}</code></details>
+        {% endif %}
+      {% endif %}
+      {% if error %}<p class="danger" role="alert">{{ error }}</p>{% endif %}
+      <form method="post" action="{{ '/admin/verify' if view == 'verify' else '/admin/security' }}">
+        <input type="hidden" name="csrf" value="{{ request.session.csrf }}">
+        {% if view == "confirm" %}<input type="hidden" name="action" value="confirm">{% endif %}
+        <label for="code">Verification code</label>
+        <input id="code" name="code" autocomplete="one-time-code" maxlength="24" required
+               {% if view == "confirm" %}inputmode="numeric" pattern="[0-9]{6}"{% endif %}>
+        <button class="primary">{{ 'Verify' if view == 'verify' else 'Enable authenticator' }}</button>
+      </form>
+    {% endif %}
+    {% if view == "verify" %}
+      <p><a href="/admin/login">Back to sign in</a></p>
+    {% else %}
+      <p><a href="/admin/settings">Back to settings</a></p>
+    {% endif %}
+  </section>
+{% endblock %}

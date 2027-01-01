@@ -17,6 +17,60 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 {% block content %}
   <h1>Settings</h1>
   <section class="setting">
+    <h2>Security</h2>
+    <div class="panel factor">
+      <strong>Authenticator app · {{ 'On' if security.enabled else 'Off' }}</strong>
+      {% if security.single_admin and (configured or security.enabled) %}
+        <p>With an authenticator enabled, either a TOTP code or your email and password can open this dashboard. Each works on its own.</p>
+      {% endif %}
+      {% if security.enabled %}
+        <p>{{ security.remaining }} recovery codes left. Generating new codes replaces all previous codes.</p>
+        {% if security.single_admin %}
+          <p>Lost your phone? Enter your password and a recovery code below to turn off the authenticator.</p>
+        {% endif %}
+        {% if recovered %}
+          <p role="status">You used a recovery code. To replace a lost authenticator, turn off verification within five minutes and set it up again.</p>
+        {% endif %}
+      {% elif configured and not security.single_admin %}
+        <p>Require a code from your authenticator app after your password.</p>
+      {% elif not configured %}
+        <p>Set ADMIN_TOTP_KEY on the server to allow authenticator setup.</p>
+      {% endif %}
+      {% if security.enabled or configured %}
+        <form method="post" action="/admin/security">
+          <input type="hidden" name="csrf" value="{{ request.session.csrf }}">
+          <label for="current-password">Current password</label>
+          <input type="password" name="password" id="current-password" autocomplete="current-password" required>
+          {% if security.enabled %}
+            {% if not recovered %}
+              <label for="code">New authenticator code or recovery code</label>
+              <input name="code" id="code" autocomplete="one-time-code" required>
+            {% endif %}
+            <label for="action">Change</label>
+            <select id="action" name="action" required>
+              <option value="">Select an action</option>
+              <option value="regenerate">Replace recovery codes</option>
+              <option value="disable">Turn off authenticator</option>
+            </select>
+            <button class="primary">Apply change</button>
+          {% else %}
+            <input type="hidden" name="action" value="start">
+            <button class="primary">Set up authenticator</button>
+          {% endif %}
+        </form>
+      {% endif %}
+    </div>
+  </section>
+  <section class="setting">
+    <h2>Sessions</h2>
+    <form class="panel factor" method="post" action="/admin/logout-all"
+          data-confirm="Sign out of all devices, including this one?">
+      <input type="hidden" name="csrf" value="{{ request.session.csrf }}">
+      <p>End all dashboard sessions for your account, including this browser.</p>
+      <button>Sign out of all devices</button>
+    </form>
+  </section>
+  <section class="setting">
     <h2>Storage</h2>
     <dl class="numbers panel">
       <div><dt>Space used</dt><dd>{{ (used_bytes / (1024**2)) | round(2) }} <small>MiB</small></dd></div>
@@ -27,6 +81,7 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
   <section class="setting">
     <h2>File cleanup</h2>
     <form class="panel" method="post" action="/admin/settings/save">
+      <input type="hidden" name="csrf" value="{{ request.session.csrf }}">
       <label>
         <input type="checkbox" name="cleanup_enabled" value="true" aria-describedby="cleanup-note"
                {% if cleanup_enabled %}checked{% endif %}>

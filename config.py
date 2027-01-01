@@ -107,3 +107,4 @@ def session_key(value: str | None) -> str:
 
 
 SESSION_SECRET = session_key(os.getenv("SESSION_SECRET")) if ADMIN_ENABLED else None
+ADMIN_TOTP_KEY = os.getenv("ADMIN_TOTP_KEY")

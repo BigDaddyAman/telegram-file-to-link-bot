@@ -168,12 +168,29 @@ time, li strong { flex: none; }
 .setting label { min-height: 44px; gap: 12px; }
 input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--blue); margin: 0; flex: none; }
 .setting p { margin: 4px 0 24px 32px; }
+.factor { min-width: 0; overflow-wrap: anywhere; }
+.factor img { display: block; width: min(100%, 260px); margin: 16px auto; }
+.factor code, .factor pre { display: block; margin-top: 12px; user-select: all; line-height: 1.7; }
+.factor pre { font-size: clamp(12px, 3.6vw, 16px); overflow: auto; }
+.setting .factor p { margin: 8px 0 16px; }
+.factor form { max-width: 400px; }
+.setting .factor label { display: block; min-height: 0; margin: 14px 0 6px; }
+.factor select { display: block; width: 100%; padding: 10px; font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--edge); border-radius: 7px; }
+.setting .factor button { margin-top: 18px; }
 :is(.login, .error) main { max-width: 440px; padding-top: clamp(40px, 14vh, 160px); }
 :is(.login, .error) .panel { padding: clamp(22px, 4vw, 38px); }
 :is(.login, .error) h1 { font-size: 1.85rem; }
 :is(.login, .error) p, .error a { margin-top: 16px; }
 .login label { display: block; margin: 20px 0 6px; }
 .login .primary { width: 100%; margin-top: 28px; }
+.login input[autocomplete="one-time-code"][inputmode="numeric"] {
+  text-align: center;
+  font-size: 1.5rem;
+  letter-spacing: .32em;
+  padding-left: calc(12px + .32em);
+}
+.login #code-hint { margin-top: 8px; color: var(--muted); font-size: .875rem; }
+.login-alternative { text-align: center; }
 
 @media (max-width: 900px) {
   .activity { grid-template-columns: 1fr; }

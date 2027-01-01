@@ -5,6 +5,7 @@ __pycache__/
 *.pyc
 
 uploads/
+rust-telegram-file-to-link/
 
 .venv/
 venv/

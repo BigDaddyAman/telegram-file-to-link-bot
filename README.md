@@ -1,6 +1,6 @@
 ![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)
 ![Platform](https://img.shields.io/badge/platform-Telegram-blue)
-![Python](https://img.shields.io/badge/python-3.13-blue)
+![Python](https://img.shields.io/badge/python-3.14-blue)
 ![Framework](https://img.shields.io/badge/FastAPI-async-green)
 ![Deploy](https://img.shields.io/badge/deploy-Railway-purple)
 ![Docker](https://img.shields.io/badge/docker-supported-blue)
@@ -50,7 +50,7 @@ Your bot and download API will be live within minutes.
 - Supports documents, videos, audio, photos, animations, voice, and video notes
 - Preserves original file quality
 - Optional private bot mode (allowed user IDs)
-- Built with Pyrogram / Pyrofork
+- Built with [Kurigram](https://github.com/kurigram-org/kurigram), a Pyrogram fork
 
 ---
 
@@ -97,7 +97,8 @@ PostgreSQL stores TTL preferences in seconds. Existing Redis preferences migrate
 Enabled only if `ADMIN_ENABLED=true`.
 
 Features:
-- Secure session-based login
+- Sign in with email and password or set up an authenticator app (TOTP)
+- Sign out of all devices from **Settings → Sessions**
 - View total files, downloads, and active files
 - Search files by name
 - Disable files (expire immediately)
@@ -187,9 +188,9 @@ AWS_SECRET_ACCESS_KEY=your-secret-key
 ---
 
 ## 🧱 Tech Stack
-- Python **3.11+** (tested on 3.13)
+- Python **3.14** on Debian Trixie in Docker
 - FastAPI
-- Pyrogram / Pyrofork
+- Kurigram with Kuricrypt and uvloop (Linux and macOS)
 - PostgreSQL (asyncpg)
 - Redis
 - Jinja2
@@ -288,13 +289,43 @@ ADMIN_ENABLED=true
 ADMIN_EMAIL=admin@example.com
 ADMIN_PASSWORD=
 SESSION_SECRET=
+ADMIN_TOTP_KEY=
 ```
 
 Set a unique initial password and generate a session secret with `python -c "import secrets; print(secrets.token_urlsafe(32))"`. If the key is missing, shorter than 32 characters or the old placeholder, the app generates a temporary key and logs a warning. Admins must sign in again after a restart in that case. Admin sessions require HTTPS except on local development URLs.
 
+#### Authenticator app (optional)
+
+Leave `ADMIN_TOTP_KEY` empty if you only want password sign-in. To enable setup, generate a key once with Python.
+
+```cmd
+python -c "import base64, secrets; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())"
+```
+
+Save the output, including the final `=`, as `ADMIN_TOTP_KEY` in Railway Variables or your local `.env`. Keep a backup separate from the database. This key encrypts the authenticator secrets in PostgreSQL. Use a different value for `SESSION_SECRET`.
+
+1. Restart the app and open **Admin → Settings → Security**.
+2. Enter your password and select **Set up authenticator**.
+3. Scan the QR code in your authenticator app. If you're on the same phone, select **Enter a setup key instead**.
+4. Enter the six-digit code and save the ten recovery codes in a password manager. You’ll only see them once.
+
+With one admin account, the sign-in page asks for a **TOTP code**. Enter a fresh six-digit code, or select **Use password instead** to sign in with your email and password. Either method works on its own. This is single-factor sign-in, including for accounts enrolled before this update.
+
+If you lose your phone, sign in with your password. In **Settings → Security**, enter your password and a recovery code, select **Turn off authenticator**, then set it up on your new phone.
+
+If the database contains more than one admin, sign in with email and password first. Enrolled accounts then need an authenticator or recovery code.
+
+#### Sign out of all devices
+
+Use **Sign out** to leave the dashboard on this browser. If you lose a device or leave a session open on a shared computer, go to **Settings → Sessions → Sign out of all devices** and confirm. You’ll need to sign in again on every device, including this one. Other admins stay signed in.
+
+See the [security policy](SECURITY) for details on session cookies, CSRF protection and browser security headers.
+
 ---
 
 ## ▶️ Running Locally
+
+Activate a fresh Python 3.14 virtual environment first. Kurigram, Pyrofork and Pyrogram all install files under `pyrogram`, so installing them together can break imports.
 
 ```
 pip install -r requirements.txt

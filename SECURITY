@@ -27,6 +27,7 @@ We aim to acknowledge reports within **48 hours**.
 ### In scope
 - File upload and download logic
 - Admin dashboard authentication and authorization
+- Authenticator setup, code verification and account recovery
 - Session handling and cookies
 - Rate limiting and abuse prevention
 - Telegram bot commands and access control
@@ -41,13 +42,39 @@ We aim to acknowledge reports within **48 hours**.
 
 ---
 
+## Admin sign-in
+
+With one admin account, either a current TOTP code or the admin email and password grants full dashboard access. This also applies to existing enrollments after upgrading. A stolen password still works even when an authenticator is enabled. Keep the password unique and restrict dashboard access where possible.
+
+The code-only form accepts the current 30-second code once. It limits attempts by IP and account. Recovery codes can’t be used alone. Changing authenticator settings requires the password and proof of access to the authenticator or a recovery code. Changes sign out other sessions.
+
+With multiple admins, enrolled accounts still require a password followed by an authenticator or recovery code. Returning to one admin account automatically restores single-factor sign-in.
+
+The server generates the QR code locally. Anyone who copies it or the manual setup key can generate valid codes. Keep both out of screenshots, logs and bug reports.
+
+PostgreSQL stores encrypted authenticator secrets and hashes of single-use recovery codes. Back up `ADMIN_TOTP_KEY` separately. Changing or removing it prevents authenticator codes from working. Restore the original key or use your password and a recovery code to set up the authenticator again.
+
+If you suspect someone copied your recovery codes, replace them in **Settings → Security**. If they copied the QR code, turn off the authenticator and set it up again to get a new secret.
+
+## Dashboard sessions
+
+**Sign out** clears the cookie in the current browser. A copy of that cookie could still grant access.
+
+If you lose a device or suspect someone copied your cookie, use **Settings → Sessions → Sign out of all devices**. The server rejects old sessions on their next request, including the one you used to sign out. Other admin accounts are unaffected.
+
+## Browser protections
+
+Every admin POST form includes a token tied to the browser session. The server rejects missing, duplicate or mismatched tokens before making changes. Signing in rotates the token. Refresh any dashboard tabs you opened before signing in again.
+
+Admin pages send `Cache-Control: no-store`, including sign-in, QR setup and recovery codes. The dashboard loads scripts and styles from its own origin. It allows embedded images so the QR code works without an external service. FastAPI’s documentation pages use a separate policy for their CDN assets.
+
+The app blocks framing, MIME sniffing and referrer sharing. It also denies access to the camera, microphone, location and payment APIs. You can still scan the setup QR code with an authenticator app on your phone.
+
 ## Known Security Limitations
 
 The following limitations are known and documented:
 
-- CSRF protection is **not currently implemented** for admin POST routes
 - A strong `SESSION_SECRET` **must be provided in production**
-- Admin authentication relies on server-side sessions
 - File deletion assumes database integrity and trusted file paths
 - Download links are protected by obscurity and rate limiting, not user auth
 - Telegram bot access is restricted by configuration (`ALLOWED_USER_IDS`)

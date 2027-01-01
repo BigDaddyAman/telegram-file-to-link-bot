@@ -25,6 +25,7 @@ from tempfile import TemporaryDirectory
 
 from pyrogram.enums import ParseMode
 from pyrogram.errors import FloodWait, FloodPremiumWait, MessageNotModified
+from pyrogram.types import LinkPreviewOptions
 
 from app.state import UPLOAD_DIR, TEMP_PREFIX, discard_pending, s3
 from bot.utils.access import is_allowed
@@ -39,6 +40,16 @@ log = logging.getLogger(__name__)
 MIB = 1024 * 1024
 FLOOD_ERRORS = (FloodWait, FloodPremiumWait)
 reserved_bytes = 0
+
+
+def format_file_size(size: int) -> str:
+    if size < 1024:
+        return f"{size} B"
+    if size < MIB:
+        return f"{size / 1024:.2f} KB"
+    if size < 1024 * MIB:
+        return f"{size / MIB:.2f} MB"
+    return f"{size / (1024 * MIB):.2f} GB"
 
 
 def safe_filename(name: str) -> str:
@@ -78,14 +89,15 @@ async def safe_edit(status, text, *, message=None):
 
 
 async def deliver_link(message, status, response, link):
-    options = dict(parse_mode=ParseMode.HTML, disable_web_page_preview=True, final=True)
+    preview = LinkPreviewOptions(is_disabled=True)
+    options = dict(parse_mode=ParseMode.HTML, link_preview_options=preview, final=True)
     try:
         if status and await notify(status.edit, response, **options):
             return
         if await notify(message.reply, response, **options):
             return
         if await notify(message.reply, link, final=True, parse_mode=ParseMode.DISABLED,
-                        disable_web_page_preview=True):
+                        link_preview_options=preview):
             return
     except FLOOD_ERRORS:
         log.exception("Telegram throttled download link delivery")
@@ -281,7 +293,7 @@ async def process_upload(message, status, client):
             status,
             "❌ **File Too Large**\n\n"
             "Your file exceeds the allowed upload limit.\n\n"
-            f"📦 Your file: **{file_size / MIB:.2f} MB**\n"
+            f"📦 Your file: **{format_file_size(file_size)}**\n"
             f"📏 Maximum size: **{MAX_FILE_MB} MB**",
             message=message,
         )
@@ -329,7 +341,7 @@ async def process_upload(message, status, client):
         "✅ <b>File Uploaded Successfully!</b>\n\n"
         "Your file is ready to download and share.\n\n"
         f"📄 <b>File:</b> {escape(name)}\n"
-        f"📦 <b>Size:</b> {file_size / (1024**2):.2f} MB\n"
+        f"📦 <b>Size:</b> {format_file_size(file_size)}\n"
         f"{expiration}\n\n"
         "🔗 <b>Download Link</b>\n"
         f"{escape(link)}\n\n"
