@@ -260,6 +260,20 @@ async def logout(request: Request):
     request.session.clear()
     return RedirectResponse("/admin/login", status_code=303)
 
+
+@router.post("/logout-all")
+async def logout_all(request: Request, auth=Depends(admin_required)):
+    if isinstance(auth, RedirectResponse):
+        return auth
+
+    await Database.pool.execute(
+        "UPDATE admins SET auth_version=auth_version+1 WHERE id=$1 AND auth_version=$2",
+        request.session["admin_id"], request.session.get("auth_version", 0),
+    )
+    request.session.clear()
+    return RedirectResponse("/admin/login", status_code=303)
+
+
 @router.get("/", response_class=HTMLResponse)
 async def dashboard(
     request: Request,

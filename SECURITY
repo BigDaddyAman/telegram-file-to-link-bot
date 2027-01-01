@@ -69,7 +69,7 @@ The app blocks framing, MIME sniffing and referrer sharing. It also denies acces
 The following limitations are known and documented:
 
 - A strong `SESSION_SECRET` **must be provided in production**
-- Admin sessions use signed browser cookies. Signing out clears the browser cookie but doesn’t invalidate a copy taken earlier.
+- **Sign out** clears the current browser cookie. If you lose a device or suspect someone copied your cookie, use **Settings → Sessions → Sign out of all devices**. This revokes every dashboard session for your account, including the current one.
 - File deletion assumes database integrity and trusted file paths
 - Download links are protected by obscurity and rate limiting, not user auth
 - Telegram bot access is restricted by configuration (`ALLOWED_USER_IDS`)

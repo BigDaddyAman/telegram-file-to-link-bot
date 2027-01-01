@@ -62,6 +62,15 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
     </div>
   </section>
   <section class="setting">
+    <h2>Sessions</h2>
+    <form class="panel factor" method="post" action="/admin/logout-all"
+          data-confirm="Sign out of all devices, including this one?">
+      <input type="hidden" name="csrf" value="{{ request.session.csrf }}">
+      <p>End all dashboard sessions for your account, including this browser.</p>
+      <button>Sign out of all devices</button>
+    </form>
+  </section>
+  <section class="setting">
     <h2>Storage</h2>
     <dl class="numbers panel">
       <div><dt>Space used</dt><dd>{{ (used_bytes / (1024**2)) | round(2) }} <small>MiB</small></dd></div>
