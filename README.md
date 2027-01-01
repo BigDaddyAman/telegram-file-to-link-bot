@@ -1,6 +1,6 @@
 ![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)
 ![Platform](https://img.shields.io/badge/platform-Telegram-blue)
-![Python](https://img.shields.io/badge/python-3.13-blue)
+![Python](https://img.shields.io/badge/python-3.14-blue)
 ![Framework](https://img.shields.io/badge/FastAPI-async-green)
 ![Deploy](https://img.shields.io/badge/deploy-Railway-purple)
 ![Docker](https://img.shields.io/badge/docker-supported-blue)
@@ -50,7 +50,7 @@ Your bot and download API will be live within minutes.
 - Supports documents, videos, audio, photos, animations, voice, and video notes
 - Preserves original file quality
 - Optional private bot mode (allowed user IDs)
-- Built with Pyrogram / Pyrofork
+- Built with [Kurigram](https://github.com/kurigram-org/kurigram), a Pyrogram fork
 
 ---
 
@@ -187,9 +187,9 @@ AWS_SECRET_ACCESS_KEY=your-secret-key
 ---
 
 ## 🧱 Tech Stack
-- Python **3.11+** (tested on 3.13)
+- Python **3.14** on Debian Trixie in Docker
 - FastAPI
-- Pyrogram / Pyrofork
+- Kurigram with Kuricrypt and uvloop (Linux and macOS)
 - PostgreSQL (asyncpg)
 - Redis
 - Jinja2
@@ -295,6 +295,8 @@ Set a unique initial password and generate a session secret with `python -c "imp
 ---
 
 ## ▶️ Running Locally
+
+Activate a fresh Python 3.14 virtual environment first. Kurigram, Pyrofork and Pyrogram all install files under `pyrogram`, so installing them together can break imports.
 
 ```
 pip install -r requirements.txt
