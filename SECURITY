@@ -56,6 +56,12 @@ PostgreSQL stores encrypted authenticator secrets and hashes of single-use recov
 
 If you suspect someone copied your recovery codes, replace them in **Settings → Security**. If they copied the QR code, turn off the authenticator and set it up again to get a new secret.
 
+## Dashboard sessions
+
+**Sign out** clears the cookie in the current browser. A copy of that cookie could still grant access.
+
+If you lose a device or suspect someone copied your cookie, use **Settings → Sessions → Sign out of all devices**. The server rejects old sessions on their next request, including the one you used to sign out. Other admin accounts are unaffected.
+
 ## Browser protections
 
 Every admin POST form includes a token tied to the browser session. The server rejects missing, duplicate or mismatched tokens before making changes. Signing in rotates the token. Refresh any dashboard tabs you opened before signing in again.
@@ -69,7 +75,6 @@ The app blocks framing, MIME sniffing and referrer sharing. It also denies acces
 The following limitations are known and documented:
 
 - A strong `SESSION_SECRET` **must be provided in production**
-- **Sign out** clears the current browser cookie. If you lose a device or suspect someone copied your cookie, use **Settings → Sessions → Sign out of all devices**. This revokes every dashboard session for your account, including the current one.
 - File deletion assumes database integrity and trusted file paths
 - Download links are protected by obscurity and rate limiting, not user auth
 - Telegram bot access is restricted by configuration (`ALLOWED_USER_IDS`)

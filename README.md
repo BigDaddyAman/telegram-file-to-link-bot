@@ -97,7 +97,8 @@ PostgreSQL stores TTL preferences in seconds. Existing Redis preferences migrate
 Enabled only if `ADMIN_ENABLED=true`.
 
 Features:
-- Email and password sign-in with optional authenticator codes (TOTP)
+- Sign in with email and password or set up an authenticator app (TOTP)
+- Sign out of all devices from **Settings → Sessions**
 - View total files, downloads, and active files
 - Search files by name
 - Disable files (expire immediately)
@@ -313,6 +314,12 @@ With one admin account, the sign-in page asks for a **TOTP code**. Enter a fresh
 If you lose your phone, sign in with your password. In **Settings → Security**, enter your password and a recovery code, select **Turn off authenticator**, then set it up on your new phone.
 
 If the database contains more than one admin, sign in with email and password first. Enrolled accounts then need an authenticator or recovery code.
+
+#### Sign out of all devices
+
+Use **Sign out** to leave the dashboard on this browser. If you lose a device or leave a session open on a shared computer, go to **Settings → Sessions → Sign out of all devices** and confirm. You’ll need to sign in again on every device, including this one. Other admins stay signed in.
+
+See the [security policy](SECURITY) for details on session cookies, CSRF protection and browser security headers.
 
 ---
 
