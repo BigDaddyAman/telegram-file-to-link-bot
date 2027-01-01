@@ -42,6 +42,16 @@ FLOOD_ERRORS = (FloodWait, FloodPremiumWait)
 reserved_bytes = 0
 
 
+def format_file_size(size: int) -> str:
+    if size < 1024:
+        return f"{size} B"
+    if size < MIB:
+        return f"{size / 1024:.2f} KB"
+    if size < 1024 * MIB:
+        return f"{size / MIB:.2f} MB"
+    return f"{size / (1024 * MIB):.2f} GB"
+
+
 def safe_filename(name: str) -> str:
     return re.sub(r'[<>:"/\\|?*\x00-\x1F]', "_", name).strip()
 
@@ -283,7 +293,7 @@ async def process_upload(message, status, client):
             status,
             "❌ **File Too Large**\n\n"
             "Your file exceeds the allowed upload limit.\n\n"
-            f"📦 Your file: **{file_size / MIB:.2f} MB**\n"
+            f"📦 Your file: **{format_file_size(file_size)}**\n"
             f"📏 Maximum size: **{MAX_FILE_MB} MB**",
             message=message,
         )
@@ -331,7 +341,7 @@ async def process_upload(message, status, client):
         "✅ <b>File Uploaded Successfully!</b>\n\n"
         "Your file is ready to download and share.\n\n"
         f"📄 <b>File:</b> {escape(name)}\n"
-        f"📦 <b>Size:</b> {file_size / (1024**2):.2f} MB\n"
+        f"📦 <b>Size:</b> {format_file_size(file_size)}\n"
         f"{expiration}\n\n"
         "🔗 <b>Download Link</b>\n"
         f"{escape(link)}\n\n"
