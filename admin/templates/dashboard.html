@@ -61,11 +61,13 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
                   {% if not f.expired %}
                     <form method="post" action="/admin/file/{{ f.file_id }}/disable"
                           data-confirm="Disable the link for {{ f.name }}? Automatic cleanup may delete the file.">
+                      <input type="hidden" name="csrf" value="{{ request.session.csrf }}">
                       <button aria-label="Disable link for {{ f.name }}">Disable</button>
                     </form>
                   {% endif %}
                   <form method="post" action="/admin/file/{{ f.file_id }}/delete"
                         data-confirm="Permanently delete {{ f.name }}?">
+                    <input type="hidden" name="csrf" value="{{ request.session.csrf }}">
                     <button class="danger" aria-label="Delete {{ f.name }}">Delete</button>
                   </form>
                 </div>

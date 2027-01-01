@@ -72,6 +72,7 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
   <section class="setting">
     <h2>File cleanup</h2>
     <form class="panel" method="post" action="/admin/settings/save">
+      <input type="hidden" name="csrf" value="{{ request.session.csrf }}">
       <label>
         <input type="checkbox" name="cleanup_enabled" value="true" aria-describedby="cleanup-note"
                {% if cleanup_enabled %}checked{% endif %}>

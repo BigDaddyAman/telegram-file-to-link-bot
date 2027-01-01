@@ -29,7 +29,21 @@ from admin.auth import admin_required
 from admin import totp
 from config import ADMIN_TOTP_KEY
 
-router = APIRouter(prefix="/admin", tags=["admin"])
+async def protect_admin_forms(request: Request):
+    if request.method in {"GET", "HEAD", "OPTIONS"}:
+        if "csrf" not in request.session:
+            request.session["csrf"] = secrets.token_urlsafe()
+        return
+
+    expected = request.session.get("csrf")
+    async with request.form() as form:
+        tokens = form.getlist("csrf")
+    token = tokens[0] if len(tokens) == 1 else None
+    if not expected or not isinstance(token, str) or not token.isascii() or not secrets.compare_digest(expected, token):
+        raise HTTPException(403, "Invalid form token. Refresh the page and try again.")
+
+
+router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(protect_admin_forms)])
 templates = Jinja2Templates(directory="admin/templates")
 
 
@@ -43,12 +57,6 @@ def security_page(request, view, status=200, **context):
 def sign_in(request, admin_id, version):
     request.session.clear()
     request.session.update(admin_id=admin_id, auth_version=version, csrf=secrets.token_urlsafe())
-
-
-def check_csrf(request, token):
-    expected = request.session.get("csrf")
-    if not expected or not token.isascii() or not secrets.compare_digest(expected, token):
-        raise HTTPException(403, "Invalid form token.")
 
 
 @router.get("")
@@ -65,7 +73,6 @@ async def single_authenticator():
 
 
 def login_form(request, *, authenticator=False, has_authenticator=False, error=None, status=200):
-    request.session.setdefault("csrf", secrets.token_urlsafe())
     return templates.TemplateResponse(
         request, "login.html", {"authenticator": authenticator, "has_authenticator": has_authenticator,
                                 "error": error},
@@ -80,8 +87,7 @@ async def login_page(request: Request, method: str = ""):
 
 
 @router.post("/login/totp")
-async def login_totp(request: Request, csrf: str = Form(...), code: str = Form(...)):
-    check_csrf(request, csrf)
+async def login_totp(request: Request, code: str = Form(...)):
     admin = await single_authenticator()
     if not admin:
         return RedirectResponse("/admin/login", status_code=303)
@@ -101,9 +107,7 @@ async def login(
     request: Request,
     email: str = Form(...),
     password: str = Form(...),
-    csrf: str = Form(...),
 ):
-    check_csrf(request, csrf)
     ip = client_ip(request)
     if await limited(f"rate:admin:{ip}", 10, 60):
         raise HTTPException(429, "Too many login attempts", headers={"Retry-After": "60"})
@@ -128,8 +132,7 @@ async def login(
 
 
 @router.post("/verify")
-async def verify(request: Request, code: str = Form(...), csrf: str = Form(...)):
-    check_csrf(request, csrf)
+async def verify(request: Request, code: str = Form(...)):
     session = request.session
     if not session.get("pending_id") or session.get("deadline", 0) <= time.time():
         return RedirectResponse("/admin/login", status_code=303)
@@ -152,11 +155,10 @@ async def verify(request: Request, code: str = Form(...), csrf: str = Form(...))
 
 
 @router.post("/security")
-async def security(request: Request, action: str = Form(...), csrf: str = Form(...),
+async def security(request: Request, action: str = Form(...),
                    password: str = Form(""), code: str = Form(""), auth=Depends(admin_required)):
     if isinstance(auth, RedirectResponse):
         return auth
-    check_csrf(request, csrf)
     session = request.session
     admin_id = session["admin_id"]
     await totp.throttle(admin_id, "settings")
@@ -225,7 +227,6 @@ async def settings_page(
                   (SELECT count(*) FROM admins)=1 AS single_admin
            FROM admins WHERE id=$1""", request.session["admin_id"],
     )
-    request.session.setdefault("csrf", secrets.token_urlsafe())
 
     return templates.TemplateResponse(
         request,
